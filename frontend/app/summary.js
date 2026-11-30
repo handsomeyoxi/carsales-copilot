@@ -197,7 +197,16 @@ export default function SummaryScreen() {
       <ScrollView contentContainerStyle={styles.container}>
         <BackHeader
           title={`${customer ? customer.name : '新客戶'} · ${data ? '分析完成' : '尚未分析'}`}
-          right={<Tag label="AI 摘要" tone="purple" />}
+          right={
+            // 芷璇改：有錄音過的客戶，右上角變成「逐字稿」按鈕，可以對照 AI 是根據哪些話分析的
+            customer && customer.latestConversationId ? (
+              <Pressable style={styles.transcriptBtn} onPress={() => router.push({ pathname: '/transcript', params: { id } })}>
+                <Text style={styles.transcriptBtnText}>📝 逐字稿</Text>
+              </Pressable>
+            ) : (
+              <Tag label="AI 摘要" tone="purple" />
+            )
+          }
         />
 
         {!data ? (
@@ -257,6 +266,8 @@ export default function SummaryScreen() {
 }
 
 const styles = StyleSheet.create({
+  transcriptBtn: { backgroundColor: colors.primary, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
+  transcriptBtnText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   safe: { flex: 1, backgroundColor: colors.bg },
   container: { padding: 20 },
   empty: { color: colors.subText, fontSize: 14, marginTop: 20 },

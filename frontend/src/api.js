@@ -243,7 +243,7 @@ export async function fetchFollowUpAdvice(customerId, salespersonId = SALESPERSO
 export const STT_URL = process.env.EXPO_PUBLIC_STT_URL || 'http://127.0.0.1:3000';
 
 // stt-server 每個請求都要帶登入憑證（Firebase ID token）
-async function sttRequest(path, { json, form } = {}) {
+async function sttRequest(path, { json, form, method = 'POST' } = {}) {
   const user = auth.currentUser;
   if (!user) throw new Error('請先登入再錄音');
   const headers = { Authorization: `Bearer ${await user.getIdToken()}` };
@@ -252,7 +252,8 @@ async function sttRequest(path, { json, form } = {}) {
 
   let res;
   try {
-    res = await fetch(`${STT_URL}${path}`, { method: 'POST', headers, body: form || JSON.stringify(json || {}) });
+    const body = method === 'GET' ? undefined : form || JSON.stringify(json || {});
+    res = await fetch(`${STT_URL}${path}`, { method, headers, body });
   } catch {
     throw new Error('連不上語音伺服器，請確認 stt-server 有沒有開（npm run dev）');
   }
@@ -296,7 +297,35 @@ export async function finishRecording(conversationId, { totalSegments, durationS
 // 4. AI 分析：analyzeAfterConversation（成交分析、待辦、回訪）、analyzeInsight（硬需求、情緒價值標籤）
 //    兩個要同時呼叫；分析頁會分開呼叫，哪一個失敗就只重試那一個
 export const ANALYZE_APIS = ['analyzeInsight', 'analyzeAfterConversation'];
-export async function analyzeRecording(conversationId, name) {
-  const { data } = await request(name, { body: { conversationId } });
+// conversationText：業務在「確認逐字稿」頁修改過的對話；有傳就用它分析，後端也會存回這筆對話紀錄
+export async function analyzeRecording(conversationId, name, conversationText) {
+  const body = { conversationId };
+  if (conversationText) body.conversationText = conversationText;
+  const { data } = await request(name, { body });
   return data;
+}
+
+// 讀一筆對話紀錄（逐字稿頁用）：{ conversationText, transcript: { utterances }, segments, … }
+export async function fetchConversation(conversationId) {
+  return sttRequest(`/api/conversations/${conversationId}`, { method: 'GET' });
+}
+
+// 對話紀錄的文字（「業務：……」一行一句）↔ 畫面用的 [{ speaker, text }]
+const SPEAKER_LABEL = { sales: '業務', customer: '客戶', unknown: '（未知）' };
+export function utterancesToText(utterances) {
+  return (utterances || [])
+    .filter((u) => u.text && u.text.trim())
+    .map((u) => `${SPEAKER_LABEL[u.speaker] || SPEAKER_LABEL.unknown}：${u.text.trim()}`)
+    .join('\n');
+}
+export function textToUtterances(text) {
+  const bySpeaker = { 業務: 'sales', 客戶: 'customer' };
+  return String(text || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const m = line.match(/^(業務|客戶|（未知）)：(.*)$/);
+      return m ? { speaker: bySpeaker[m[1]] || 'unknown', text: m[2] } : { speaker: 'unknown', text: line };
+    });
 }
