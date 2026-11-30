@@ -29,7 +29,7 @@ const SCHEMA = {
         required: ['speaker', 'text', 'original', 'segmentSeq'],
         properties: {
           speaker: { type: 'string', enum: ['sales', 'customer', 'unknown'] },
-          text: { type: 'string', description: '整理後的繁體中文句子（英文專有名詞保留英文）' },
+          text: { type: 'string', description: '整理後的繁體中文句子（保留原本用詞與英文專有名詞，數字用阿拉伯數字）' },
           original: { type: 'string', description: '若原句含台語或大幅改寫，放原始用字；否則空字串' },
           segmentSeq: { type: 'integer', description: '這句話來自第幾段音檔' },
         },
@@ -46,7 +46,9 @@ const SCHEMA = {
 
 const SYSTEM_PROMPT = `你是台灣汽車展間的對話整理助理。輸入是語音辨識的分段逐字稿，對話是業務員與客戶，語言為國語、台語、英文夾雜。
 請遵守：
-- 一律輸出繁體中文、台灣用語；車款、品牌、配備等英文專有名詞保留英文（如 BMW X5、ADAS、CarPlay）。
+- 一律輸出繁體中文；車款、品牌、配備等英文專有名詞保留英文（如 BMW X5、ADAS、CarPlay）。
+- 保留說話者原本的用詞，不要中英互換或換成同義詞：說「SUV」就寫 SUV，不要改成「休旅車」；說「休旅車」就寫休旅車，不要改成 SUV。
+- 金額、數字、年份一律用阿拉伯數字（例如「150 萬」「3 年」「2026 年」），不要改成國字（「一百五十萬」）。語音辨識寫成國字的也改成阿拉伯數字。
 - 語音辨識常把台語寫成同音怪字（例如「挖馬家」「厚啊」「足水」），請判斷原意改寫成華語（「我也覺得」「好啊」「很漂亮」），並把原始用字放在 original。
 - 修正明顯的同音錯字（例如「GLC」被聽成「G L C」或「機哀西」）、補上標點、刪除贅字，但「不可以」新增對話中沒有的資訊。
 - 依語氣與內容判斷說話者：介紹車輛、報價、詢問需求的通常是業務（sales）；描述家庭、預算、喜好的通常是客戶（customer）；無法判斷用 unknown。
