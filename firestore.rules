@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// 前端不會直接讀寫 Firestore：所有資料都經過 functions 和 stt-server（用 Admin SDK，不受這份規則限制）
+// 所以這裡全部拒絕，避免有人拿網頁上公開的 apiKey 直接讀寫資料庫
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
