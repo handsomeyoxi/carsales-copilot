@@ -9,6 +9,7 @@ import BackHeader from '../src/components/BackHeader';
 import { useCustomers } from '../src/context/CustomerContext';
 import { LEGAL_VERSION, legalDocs } from '../src/data/legal';
 import { colors, radius } from '../src/theme';
+import { goBack } from '../src/utils/navigation';
 
 const tabs = [
   { key: 'terms', label: '服務條款' },
@@ -23,7 +24,7 @@ export default function TermsScreen() {
 
   function agreeAndBack() {
     setTermsAgreed(true); // 註冊頁的勾選框會自動打勾
-    router.back();
+    goBack('/');
   }
 
   return (

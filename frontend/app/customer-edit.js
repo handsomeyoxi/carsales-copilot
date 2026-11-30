@@ -9,6 +9,7 @@ import BackHeader from '../src/components/BackHeader';
 import Chip from '../src/components/Chip';
 import { useCustomers } from '../src/context/CustomerContext';
 import { colors, radius } from '../src/theme';
+import { goBack } from '../src/utils/navigation';
 
 const SOURCES = ['展間來訪', '電話詢問', 'LINE', '官網預約', '朋友介紹', '其他'];
 const TYPES = ['SUV', '轎車', '電動車', 'MPV'];
@@ -95,7 +96,7 @@ export default function CustomerEditScreen() {
         needs: { ...needs0, lookingAt: cars, budget, budgetMax: parseBudgetMax(budget), type, usage, features },
       });
     }
-    router.back();
+    goBack(`/customer/${id}`);
   }
 
   const customFeatures = features.filter((f) => !FEATURE_PRESETS.includes(f));

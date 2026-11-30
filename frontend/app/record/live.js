@@ -11,6 +11,7 @@ import { useCustomers } from '../../src/context/CustomerContext';
 import { detectedKeywords, transcript } from '../../src/data/mockData';
 import { canRecord, clearRecorder, getRecorder, SEGMENT_SEC, startRecorder } from '../../src/utils/recorder';
 import { colors, radius } from '../../src/theme';
+import { goBack } from '../../src/utils/navigation';
 
 const LOW_CONFIDENCE = 0.8;
 const DARK = '#1E1B3A';
@@ -66,7 +67,7 @@ export default function LiveRecordingScreen() {
     return (
       <SafeAreaView style={[styles.safe, { justifyContent: 'center', alignItems: 'center' }]}>
         <Text style={{ color: '#fff' }}>目前沒有進行中的錄音</Text>
-        <Pressable onPress={() => router.back()}>
+        <Pressable onPress={() => goBack()}>
           <Text style={{ color: '#B9B6D6', marginTop: 12 }}>返回</Text>
         </Pressable>
       </SafeAreaView>
@@ -115,7 +116,7 @@ export default function LiveRecordingScreen() {
     <View style={[styles.safe, { paddingTop: Math.max(insets.top, 24) + 12, paddingBottom: insets.bottom }]}>
       <View style={styles.topBar}>
         <Text style={styles.live}>{paused ? '⏸ 已暫停' : '● 錄音中'} · 🔒 已授權</Text>
-        <Pressable onPress={() => router.back()} hitSlop={10}>
+        <Pressable onPress={() => goBack()} hitSlop={10}>
           <Text style={styles.minimize}>⌄ 縮小</Text>
         </Pressable>
       </View>

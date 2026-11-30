@@ -7,6 +7,7 @@ import Tag from '../../src/components/Tag';
 import { useCustomers } from '../../src/context/CustomerContext';
 import { colors, radius } from '../../src/theme';
 import { goRecord } from '../../src/utils/recording';
+import { goBack } from '../../src/utils/navigation';
 
 export default function PickCustomerSheet() {
   const ctx = useCustomers();
@@ -33,7 +34,7 @@ export default function PickCustomerSheet() {
   return (
     <View style={styles.overlay}>
       {/* 點上方暗色區域 = 關閉 */}
-      <Pressable style={{ flex: 1 }} onPress={() => router.back()} />
+      <Pressable style={{ flex: 1 }} onPress={() => goBack()} />
 
       <View style={styles.sheet}>
         <View style={styles.grab} />

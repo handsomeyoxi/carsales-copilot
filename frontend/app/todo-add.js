@@ -10,6 +10,7 @@ import MonthCalendar from '../src/components/MonthCalendar';
 import { useCustomers } from '../src/context/CustomerContext';
 import { colors, radius } from '../src/theme';
 import { dayLabel, todayISO } from '../src/utils/date';
+import { goBack } from '../src/utils/navigation';
 
 const times = ['', '09:00', '10:00', '14:00', '16:00', '19:00'];
 const priorities = [
@@ -30,7 +31,7 @@ export default function TodoAddScreen() {
   function save() {
     if (!task.trim()) return;
     addTodo({ task: task.trim(), date, time, customerId, priority });
-    router.back();
+    goBack('/calendar');
   }
 
   return (

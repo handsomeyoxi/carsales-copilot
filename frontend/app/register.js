@@ -8,6 +8,7 @@ import BackHeader from '../src/components/BackHeader';
 import { useCustomers } from '../src/context/CustomerContext';
 import { authErrorMessage } from '../src/firebase';
 import { colors, radius } from '../src/theme';
+import { goBack } from '../src/utils/navigation';
 
 
 // 有標題、可顯示錯誤訊息的輸入框
@@ -126,7 +127,7 @@ export default function RegisterScreen() {
 
         <View style={styles.loginRow}>
           <Text style={styles.loginHint}>已經有帳號了？</Text>
-          <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Pressable onPress={() => goBack('/')} hitSlop={8}>
             <Text style={styles.loginLink}>回到登入</Text>
           </Pressable>
         </View>
