@@ -8,6 +8,7 @@ import BackHeader from '../src/components/BackHeader';
 import SalespersonForm from '../src/components/SalespersonForm';
 import { useCustomers } from '../src/context/CustomerContext';
 import { colors, radius } from '../src/theme';
+import { goBack } from '../src/utils/navigation';
 
 export default function ProfileEditScreen() {
   const { profile, saveProfile } = useCustomers();
@@ -21,7 +22,7 @@ export default function ProfileEditScreen() {
     setError('');
     try {
       await saveProfile(data);
-      router.back();
+      goBack('/profile');
     } catch (e) {
       setError(`儲存失敗：${e.message}`);
     } finally {

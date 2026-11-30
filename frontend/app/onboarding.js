@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCustomers } from '../src/context/CustomerContext';
 import { colors, radius } from '../src/theme';
+import { goBack } from '../src/utils/navigation';
 
 const slides = [
   {
@@ -43,7 +44,7 @@ export default function OnboardingScreen() {
 
   function finish() {
     setOnboarded(true);
-    if (replay) router.back();
+    if (replay) goBack('/profile');
     else router.replace('/home');
   }
 

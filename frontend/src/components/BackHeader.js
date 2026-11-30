@@ -1,12 +1,12 @@
 // 有返回鍵的標題列（客戶詳情、隱私紀錄、詞庫、CRM 這些「從別頁點進來」的頁面用）
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
 import { colors } from '../theme';
+import { goBack } from '../utils/navigation';
 
 export default function BackHeader({ title, right, onBack }) {
   return (
     <View style={styles.row}>
-      <Pressable onPress={onBack || (() => router.back())} hitSlop={10}>
+      <Pressable onPress={onBack || (() => goBack())} hitSlop={10}>
         <Text style={styles.back}>←</Text>
       </Pressable>
       <Text style={styles.title}>{title}</Text>

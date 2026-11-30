@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import Chip from '../src/components/Chip';
 import { useCustomers } from '../src/context/CustomerContext';
 import { colors, radius } from '../src/theme';
+import { goBack } from '../src/utils/navigation';
 
 const sources = ['展間來訪', '電話詢問', 'LINE'];
 const temps = [
@@ -81,7 +82,7 @@ export default function AddCustomerScreen() {
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         {/* 標題列 */}
         <View style={styles.header}>
-          <Pressable onPress={() => (step === 1 ? router.back() : setStep(1))} hitSlop={10}>
+          <Pressable onPress={() => (step === 1 ? goBack('/customers') : setStep(1))} hitSlop={10}>
             <Text style={styles.back}>←</Text>
           </Pressable>
           <Text style={styles.headerTitle}>新增客戶</Text>
