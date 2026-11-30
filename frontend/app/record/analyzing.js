@@ -25,7 +25,7 @@ const REAL_STEPS = [
 ];
 
 export default function AnalyzingScreen() {
-  const { id, seconds = '0', live } = useLocalSearchParams();
+  const { id, seconds = '0', live, reviewed } = useLocalSearchParams();
   const { getCustomer, dataSource, reload } = useCustomers();
   const [done, setDone] = useState(0); // 已完成幾步（模擬用）
   const customer = getCustomer(id);
@@ -45,6 +45,8 @@ export default function AnalyzingScreen() {
     running.current = true;
     setError('');
     const p = progress.current;
+    // 從「確認逐字稿」頁過來：上傳和整理已經在那頁做完了，用業務改好的逐字稿分析
+    const reviewedText = reviewed === '1' && getRecorder() ? getRecorder().reviewedText : null;
     try {
       // 1. 停掉最後一段，等所有段落都上傳完（失敗的會重送）
       if (!p.info) {
@@ -59,7 +61,11 @@ export default function AnalyzingScreen() {
       }
       const { conversationId, totalSegments, durationSec } = p.info;
 
-      // 2. 整理逐字稿
+      // 2. 整理逐字稿（確認逐字稿頁已經做過就跳過）
+      if (reviewedText) {
+        p.finalized = true;
+        mark('finalize', 'done');
+      }
       if (!p.finalized) {
         mark('finalize', 'now');
         await api.finishRecording(conversationId, { totalSegments, durationSec }).catch((e) => {
@@ -73,7 +79,7 @@ export default function AnalyzingScreen() {
       // 3. 兩個 AI 分析同時跑（10～60 秒），只重試失敗的那個
       const todo = api.ANALYZE_APIS.filter((name) => !p[name]);
       todo.forEach((name) => mark(name, 'now'));
-      const results = await Promise.allSettled(todo.map((name) => api.analyzeRecording(conversationId, name)));
+      const results = await Promise.allSettled(todo.map((name) => api.analyzeRecording(conversationId, name, reviewedText)));
       const failed = [];
       results.forEach((r, i) => {
         const name = todo[i];

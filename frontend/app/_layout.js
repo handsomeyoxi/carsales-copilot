@@ -27,6 +27,8 @@ export default function RootLayout() {
         <Stack.Screen name="record/pick" options={{ presentation: 'transparentModal', animation: 'fade' }} />
         <Stack.Screen name="record/live" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
         <Stack.Screen name="record/analyzing" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="record/review" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="transcript" />
         <Stack.Screen name="add-customer" options={{ presentation: 'modal' }} />
         <Stack.Screen name="consent" options={{ presentation: 'modal' }} />
         <Stack.Screen name="privacy" />

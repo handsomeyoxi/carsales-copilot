@@ -90,7 +90,9 @@ export default function LiveRecordingScreen() {
     const live = real && !!session.conversationId; // 真的有在錄 → 分析頁要等上傳、呼叫 AI
     if (real && !live) clearRecorder(); // 還沒開始成功就按結束：放棄
     endSession();
-    router.replace({ pathname: '/record/analyzing', params: { id, seconds: String(seconds), live: live ? '1' : '' } });
+    // 真的錄音 → 先到「確認逐字稿」；模擬錄音 → 直接到分析頁
+    if (live) router.replace({ pathname: '/record/review', params: { id, seconds: String(seconds) } });
+    else router.replace({ pathname: '/record/analyzing', params: { id, seconds: String(seconds), live: '' } });
   }
 
   // 暫停／繼續：畫面上的計時（Context）和麥克風錄音要一起暫停
