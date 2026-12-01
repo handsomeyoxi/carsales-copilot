@@ -126,7 +126,95 @@ function normalizeCompetitor(raw) {
   };
 }
 
-function normalizeAfterAnalysis(raw) {
+// 芷璇新增：推薦自家車款 × 對手車款的比較
+// rival_cars：客戶提到的對手排前面（source: mentioned），其餘是 AI 依需求挑的同級車（similar），最多 3 台
+// recommended_cars：只保留自家車款清單裡的車（避免 AI 推薦別家或不存在的車），最多 3 台，第一台是最適合的
+//   每台都附上跟每個對手的比較 comparisons
+const MAX_CARS = 3;
+
+function uniqueBy(list, keyOf) {
+  const seen = new Set();
+  return list.filter((item) => {
+    const key = keyOf(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function normalizeComparison(raw) {
+  const p = raw && typeof raw === "object" ? raw : {};
+  return {
+    rival_car: asString(p.rival_car),
+    our_pros: asStringArray(p.our_pros),
+    our_cons: asStringArray(p.our_cons),
+    rival_pros: asStringArray(p.rival_pros),
+    rival_cons: asStringArray(p.rival_cons),
+    pitch: asString(p.pitch),
+    rebuttal: asString(p.rebuttal),
+  };
+}
+
+function normalizeRecommendations(r, cars = []) {
+  const carById = new Map(cars.map((c) => [c.car_id || c.id, c]));
+  const nameKey = (name) => String(name).replace(/\s+/g, "").toLowerCase();
+
+  let rivals = uniqueBy(
+    (Array.isArray(r.rival_cars) ? r.rival_cars : [])
+      .map((x) => (typeof x === "string" ? { name: x } : x || {}))
+      .map((x) => ({ name: asString(x.name), source: x.source === "mentioned" ? "mentioned" : "similar" }))
+      .filter((x) => x.name),
+    (x) => nameKey(x.name)
+  );
+  // 客戶提到的排前面
+  rivals = [...rivals.filter((x) => x.source === "mentioned"), ...rivals.filter((x) => x.source !== "mentioned")].slice(
+    0,
+    MAX_CARS
+  );
+  const rivalKeys = new Set(rivals.map((x) => nameKey(x.name)));
+
+  const recommended = uniqueBy(
+    (Array.isArray(r.recommended_cars) ? r.recommended_cars : []).filter((c) => c && carById.has(c.car_id)),
+    (c) => c.car_id
+  )
+    .slice(0, MAX_CARS)
+    .map((c) => {
+      const car = carById.get(c.car_id);
+      return {
+        car_id: c.car_id,
+        car_name: asString(c.car_name) || car.name || c.car_id,
+        reason: asString(c.reason),
+        matched_needs: asStringArray(c.matched_needs),
+        versus_summary: asString(c.versus_summary),
+        // 只留跟清單裡的對手的比較，同一個對手只留一次
+        comparisons: uniqueBy(
+          (Array.isArray(c.comparisons) ? c.comparisons : [])
+            .map(normalizeComparison)
+            .filter((p) => p.rival_car && rivalKeys.has(nameKey(p.rival_car))),
+          (p) => nameKey(p.rival_car)
+        ),
+      };
+    });
+
+  return { recommended_cars: recommended, rival_cars: rivals };
+}
+
+// 舊格式 competitor_comparison（一台對一台）：從新的比較裡取「最適合的車 vs 第一個對手」，給還在讀舊欄位的地方用
+function legacyCompetitor(recommended) {
+  const first = recommended[0];
+  const pair = first && first.comparisons[0];
+  if (!pair) return null;
+  return {
+    our_car: first.car_name,
+    rival_car: pair.rival_car,
+    our_strengths: pair.our_pros,
+    rival_strengths: pair.rival_pros,
+    pitch: pair.pitch,
+  };
+}
+
+function normalizeAfterAnalysis(raw, cars = []) {
+  const recs = normalizeRecommendations(raw && typeof raw === "object" ? raw : {}, cars);
   const r = raw && typeof raw === "object" ? raw : {};
   const summary = r.summary || {};
   const followUp = r.follow_up || {};
@@ -169,7 +257,8 @@ function normalizeAfterAnalysis(raw) {
       risk_signals: asStringArray(prob.risk_signals),
       suggestion: asString(prob.suggestion),
     },
-    competitor_comparison: normalizeCompetitor(r.competitor_comparison),
+    ...recs,
+    competitor_comparison: legacyCompetitor(recs.recommended_cars) || normalizeCompetitor(r.competitor_comparison),
   };
 }
 
@@ -197,10 +286,20 @@ ${customerHistory ? JSON.stringify(customerHistory, null, 2) : "無歷史紀錄�
 2. todos 的 due_in_days 是「從今天算起幾天內要完成」的整數（今天要做填 0）。
 3. lifecycle_stage.stage 只能是：${STAGES.join(" / ")}。
 4. close_probability.why 用一句話說明為什麼是這個機率，要同時講加分和扣分的原因。
-5. competitor_comparison：只有客戶在對話中提到正在比較其他品牌的車時才填，否則整個填 null。
-   our_car 要從【自家品牌車款】挑最適合跟對手比的那台；our_strengths 和 rival_strengths 要具體，
-   pitch 是業務員可以直接說的一句話。
-6. 全部使用繁體中文。
+5. recommended_cars：依客戶需求，從【自家品牌車款】挑 1～3 台最適合的車，最適合的放第一台。
+   car_id 必須是清單裡的 car_id，不可以推薦清單以外的車或其他品牌；清單是空的就回傳 []。
+   客戶指定了別家某一款車時，要推薦自家同級的車；reason 說明為什麼適合這位客戶（30字內），
+   matched_needs 列出對應到客戶的哪些需求（例如：大台一點、預算 400 萬、同級 GLE）。
+6. rival_cars：客戶可能會考慮的其他品牌車款，最多 3 台。客戶在對話中提到的放前面，source 填 "mentioned"；
+   其餘依客戶的需求（車型、預算、用途）挑同級的其他品牌車，source 填 "similar"。
+   不可以是業務員自家品牌的車。客戶需求太少、判斷不出同級車時可以少於 3 台或回傳 []。
+7. 每一台 recommended_cars 都要有 comparisons，跟 rival_cars 裡的每一台各比一次（rival_car 要跟 rival_cars 的 name 一樣）：
+   - our_pros／our_cons／rival_pros／rival_cons：各 1～3 點，每點 20 字內，要具體（配備、空間、價格、油耗、保養等），
+     缺點也要老實寫，業務才知道要怎麼應對；不確定的價格或規格不要寫出確切數字。
+   - pitch：業務員可以直接說的一句話，先肯定對手的優點，再用對手的缺點帶出自家的優點，口氣客觀，不貶低對手。
+   - rebuttal：客戶問到自家這台車的缺點時，業務員可以怎麼回應（一句話）。
+   versus_summary：一句話總結這台自家車對上所有對手的整體表現。
+8. 全部使用繁體中文。
 
 請回傳以下 JSON 格式（只回傳純 JSON）：
 {
@@ -236,18 +335,34 @@ ${customerHistory ? JSON.stringify(customerHistory, null, 2) : "無歷史紀錄�
     "risk_signals": ["可能流失的風險信號"],
     "suggestion": "提升成交機率的建議"
   },
-  "competitor_comparison": {
-    "our_car": "自家車款名稱",
-    "rival_car": "客戶在比較的對手車款",
-    "our_strengths": ["自家車的優勢"],
-    "rival_strengths": ["對手車的優勢"],
-    "pitch": "建議業務員的說法"
-  }
+  "rival_cars": [
+    { "name": "對手車款名稱（含品牌，例如 Benz GLE）", "source": "mentioned / similar" }
+  ],
+  "recommended_cars": [
+    {
+      "car_id": "自家車款清單裡的 car_id",
+      "car_name": "車款名稱",
+      "reason": "為什麼適合這位客戶（30字內）",
+      "matched_needs": ["對應到的客戶需求"],
+      "versus_summary": "這台對上所有對手的一句話總結",
+      "comparisons": [
+        {
+          "rival_car": "對手車款名稱（跟 rival_cars 的 name 一樣）",
+          "our_pros": ["自家車的優點"],
+          "our_cons": ["自家車的缺點"],
+          "rival_pros": ["對手車的優點"],
+          "rival_cons": ["對手車的缺點"],
+          "pitch": "怎麼比：業務員可以直接說的一句話",
+          "rebuttal": "客戶問到自家車缺點時怎麼回應"
+        }
+      ]
+    }
+  ]
 }
 `.trim();
 
   const raw = await askGemini(prompt);
-  return normalizeAfterAnalysis(raw);
+  return normalizeAfterAnalysis(raw, carInventory);
 }
 
 // ---------- 功能三：報價單 ----------
@@ -304,4 +419,5 @@ module.exports = {
   // 匯出給測試用
   normalizeAfterAnalysis,
   normalizeRealtime,
+  normalizeRecommendations,
 };

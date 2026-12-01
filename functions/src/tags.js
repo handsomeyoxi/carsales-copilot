@@ -77,8 +77,14 @@ function normalizeInsight(raw) {
 // - 其他類別：業務員手動加的標籤（source: "manual"）永遠保留；同一類別、同一內容的 AI 標籤用新的取代舊的；新舊都保留
 // - AI 這次講的跟手動標籤一模一樣：保留手動標籤（維持已確認）
 // - 以前沒有 source 的舊資料，當成 AI 標籤處理
+// 比對內容時忽略空白和大小寫：「150 萬」和「150萬」、「SUV」和「suv」算同一個
+const sameText = (a, b) => normText(a) === normText(b);
+function normText(v) {
+  return String(v ?? "").replace(/\s+/g, "").toLowerCase();
+}
+
 function mergeTags(oldTags, newTags, textField) {
-  const keyOf = (t) => `${t.category}|${t[textField]}`;
+  const keyOf = (t) => `${t.category}|${normText(t[textField])}`;
   const existing = (Array.isArray(oldTags) ? oldTags : []).filter(Boolean);
   const now = new Date().toISOString();
 
@@ -93,7 +99,7 @@ function mergeTags(oldTags, newTags, textField) {
         // 舊值：手動的優先，其次是最後一個
         const same = existing.filter((o) => o.category === t.category);
         const old = same.find((o) => o.source === "manual") || same[same.length - 1];
-        if (old && old[textField] !== t[textField]) {
+        if (old && !sameText(old[textField], t[textField])) {
           tag.previous = { value: old[textField], source: old.source || "ai", changedAt: now };
         } else if (old && old.previous) {
           tag.previous = old.previous; // 內容沒變：保留上一次的變化紀錄
