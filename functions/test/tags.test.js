@@ -97,3 +97,20 @@ test("hardNeedsToNeeds 轉成前端 needs 格式", () => {
     features: ["ADAS", "白色"],
   });
 });
+
+test("sameText：修飾詞、預算數字一樣都算同一個值", () => {
+  const { sameText } = require("../src/tags");
+  assert.ok(sameText("約 400 萬", "400 萬", "預算"));
+  assert.ok(sameText("預算 400 萬左右", "400萬", "預算"));
+  assert.ok(sameText("1,500,000 元", "150 萬", "預算"));
+  assert.ok(sameText("150-200 萬", "150～200萬", "預算"));
+  assert.ok(!sameText("300 萬", "150 萬", "預算"));
+  assert.ok(sameText("大概下個月", "下個月", "購車時間"));
+  assert.ok(!sameText("下個月", "年底", "購車時間"));
+});
+
+test("mergeTags：「約 400 萬」改成「400 萬」不算改變", () => {
+  const merged = mergeTags([{ category: "預算", value: "約 400 萬", source: "manual" }], [{ category: "預算", value: "400 萬" }], "value");
+  assert.equal(merged.length, 1);
+  assert.ok(!merged[0].previous);
+});

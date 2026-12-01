@@ -77,14 +77,33 @@ function normalizeInsight(raw) {
 // - 其他類別：業務員手動加的標籤（source: "manual"）永遠保留；同一類別、同一內容的 AI 標籤用新的取代舊的；新舊都保留
 // - AI 這次講的跟手動標籤一模一樣：保留手動標籤（維持已確認）
 // - 以前沒有 source 的舊資料，當成 AI 標籤處理
-// 比對內容時忽略空白和大小寫：「150 萬」和「150萬」、「SUV」和「suv」算同一個
-const sameText = (a, b) => normText(a) === normText(b);
+// 比對內容時，這些情況算同一個值（跟前端 summary.js 的 sameText 規則一樣）：
+// - 只差空白或大小寫：「150 萬」和「150萬」、「SUV」和「suv」
+// - 只差「約、大概、左右」這類修飾詞：「約 400 萬」和「400 萬」
+// - 預算的數字一樣：「預算 400 萬左右」和「400萬」、「1,500,000 元」和「150 萬」
+const FILLER = /約|大約|大概|差不多|左右|上下|以內|以下|預算|元/g;
 function normText(v) {
-  return String(v ?? "").replace(/\s+/g, "").toLowerCase();
+  return String(v ?? "").replace(/\s+/g, "").toLowerCase().replace(FILLER, "");
 }
+// 預算抽出數字，統一換算成「萬」：「150 萬」→ 150、「1,500,000 元」→ 150、「150-200 萬」→ 150/200
+function budgetKey(v) {
+  const text = String(v ?? "").replace(/[,，\s]/g, "");
+  const nums = (text.match(/\d+(\.\d+)?/g) || []).map(Number);
+  if (nums.length === 0) return "";
+  const inWan = /萬/.test(text);
+  return nums.map((n) => (!inWan && n >= 10000 ? n / 10000 : n)).join("/");
+}
+function canon(value, category) {
+  if (category === "預算") {
+    const key = budgetKey(value);
+    if (key) return `#${key}`;
+  }
+  return normText(value);
+}
+const sameText = (a, b, category) => canon(a, category) === canon(b, category);
 
 function mergeTags(oldTags, newTags, textField) {
-  const keyOf = (t) => `${t.category}|${normText(t[textField])}`;
+  const keyOf = (t) => `${t.category}|${canon(t[textField], t.category)}`;
   const existing = (Array.isArray(oldTags) ? oldTags : []).filter(Boolean);
   const now = new Date().toISOString();
 
@@ -99,7 +118,7 @@ function mergeTags(oldTags, newTags, textField) {
         // 舊值：手動的優先，其次是最後一個
         const same = existing.filter((o) => o.category === t.category);
         const old = same.find((o) => o.source === "manual") || same[same.length - 1];
-        if (old && !sameText(old[textField], t[textField])) {
+        if (old && !sameText(old[textField], t[textField], t.category)) {
           tag.previous = { value: old[textField], source: old.source || "ai", changedAt: now };
         } else if (old && old.previous) {
           tag.previous = old.previous; // 內容沒變：保留上一次的變化紀錄
@@ -202,4 +221,5 @@ module.exports = {
   parseBudgetMax,
   hardNeedsToNeeds,
   needsToHardNeeds,
+  sameText,
 };

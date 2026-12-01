@@ -6,6 +6,8 @@ const { analyzeConversation, analyzeAfterConversation, generateQuotation } = req
 const { analyzeInsight, followUpAdvisor } = require("./advisor");
 const { mergeTags, mergeStrings, hardNeedsToNeeds, needsToHardNeeds } = require("./tags");
 const { SINGLE_VALUE_CATEGORIES, TAG_TEXT_FIELDS, CATEGORIES_BY_GROUP } = require("./tagCategories");
+const { askGemini } = require("./ai");
+const { ensureBrandCatalog } = require("./catalog");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -134,10 +136,27 @@ async function getSalesperson(salespersonId) {
 }
 
 // 取得可推薦的車款：有品牌就只拿自家品牌的車；沒有設定品牌（舊資料）才拿全部
+// 品牌還沒有任何車款時，由 catalog.js 請 Gemini 產生台灣車款清單、用維基百科補照片（每個品牌只做一次）
+const catalogDeps = { db, FieldValue, askGemini };
 async function getCarsForBrand(brand) {
-  const query = brand ? db.collection("cars").where("brand", "==", brand) : db.collection("cars");
-  const snap = await query.get();
+  if (brand) return ensureBrandCatalog(brand, catalogDeps);
+  const snap = await db.collection("cars").get();
   return snap.docs.map((doc) => ({ car_id: doc.id, ...doc.data() }));
+}
+
+// 給前端（首頁幻燈片等）用的車款格式：不含內部欄位
+function carForClient({ car_id, brand, name, type, priceFrom, features, usage, image, source }) {
+  return {
+    id: car_id,
+    brand,
+    name,
+    type: type || null,
+    priceFrom: priceFrom ?? null,
+    features: features || [],
+    usage: usage || "",
+    image: image || null, // { url, thumbUrl, pageUrl, fileUrl, artist, license, credit }：顯示時要標註來源
+    aiGenerated: source === "ai", // AI 產生的價格與規格僅供參考
+  };
 }
 
 // 由 AI 判斷的生命週期換算客戶狀態；「流失」或判斷不出來時回傳 null（維持原狀態）
@@ -457,11 +476,14 @@ exports.getDashboard = functions.runWith({ timeoutSeconds: 300 }).https.onReques
     const followUps = followUpsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     // 芷璇加：登入後前端要知道業務員的姓名、品牌（沒填過資料就是 null，前端會帶去填資料頁）
     const salesperson = await getSalesperson(salespersonId);
+    // 自家品牌車款（首頁幻燈片用）；品牌第一次使用時會產生車款目錄，可能要多等十幾秒
+    const cars = salesperson && salesperson.brand ? (await getCarsForBrand(salesperson.brand)).map(carForClient) : [];
 
     return res.status(200).json({
       success: true,
       data: {
         salesperson,
+        cars,
         stats: {
           totalCustomers: customers.length,
           highProbability: customers.filter((c) => c.closeProbability >= 70).length,
@@ -509,6 +531,8 @@ exports.saveSalesperson = functions.runWith({ timeoutSeconds: 300 }).https.onReq
 
     const ref = db.collection("salespersons").doc(salespersonId);
     await ref.set(update, { merge: true });
+    // 選好品牌就先準備這個品牌的車款目錄，進首頁時就不用等（catalog.js 失敗也不會丟錯，不影響存檔）
+    if (update.brand) await getCarsForBrand(update.brand);
     const saved = await ref.get();
 
     return res.status(200).json({ success: true, data: { id: saved.id, ...saved.data() } });
