@@ -51,6 +51,7 @@ export default function CarSlideshow({ brand, cars: backendCars, onPressCar }) {
     return shuffle(list);
   }, [brand, backendCars]);
   const [index, setIndex] = useState(0);
+  const [width, setWidth] = useState(0); // 幻燈片實際寬度，用來算照片高度（3:2）
 
   useEffect(() => {
     if (cars.length < 2) return;
@@ -74,7 +75,8 @@ export default function CarSlideshow({ brand, cars: backendCars, onPressCar }) {
   return (
     <View>
       <Pressable
-        style={[styles.slide, car.photo && styles.slidePhoto]}
+        style={[styles.slide, !car.photo && styles.slideFixed]}
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         onPress={() => onPressCar && !car.placeholder && onPressCar(car)}
       >
         {/* 沒照片：地板的光暈 */}
@@ -83,8 +85,15 @@ export default function CarSlideshow({ brand, cars: backendCars, onPressCar }) {
         <Text style={styles.name}>{car.name}</Text>
         {!!info && <Text style={styles.sub}>{info}</Text>}
 
-        {/* 有照片：照片照 3:2 的比例放在車名下面，高度跟著寬度變，整台車才不會被裁掉 */}
-        {car.photo && <Image source={{ uri: car.photo }} style={styles.photo} resizeMode="cover" />}
+        {/* 有照片：照片照 3:2 的比例放在車名下面，高度＝寬度 × 2/3，整台車才不會被裁掉
+            （網頁版的 aspectRatio、height: undefined 不可靠，所以用 onLayout 量寬度自己算） */}
+        {car.photo && (
+          <Image
+            source={{ uri: car.photo }}
+            style={[styles.photo, { height: width ? Math.round((width * 2) / 3) : 220 }]}
+            resizeMode="cover"
+          />
+        )}
 
         {!car.photo && (
           <Image source={carImages[car.type] || carImages['轎車']} style={styles.car} resizeMode="contain" />
@@ -124,7 +133,6 @@ export default function CarSlideshow({ brand, cars: backendCars, onPressCar }) {
 
 const styles = StyleSheet.create({
   slide: {
-    height: 200,
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: '#1B2633',
@@ -142,8 +150,8 @@ const styles = StyleSheet.create({
   name: { color: '#fff', fontSize: 22, fontWeight: '600', letterSpacing: 0.5 },
   sub: { color: 'rgba(255,255,255,0.65)', fontSize: 12, marginTop: 4 },
   car: { width: '76%', height: 120, marginTop: 6 },
-  slidePhoto: { height: undefined }, // 有照片時不固定高度，跟著照片比例
-  photo: { width: '100%', aspectRatio: 3 / 2, marginTop: 12 },
+  slideFixed: { height: 200 }, // 沒照片（示意車圖）時固定高度；有照片時高度跟著照片
+  photo: { width: '100%', marginTop: 12 },
   arrow: {
     position: 'absolute',
     top: '55%',
