@@ -33,6 +33,7 @@ export function CustomerProvider({ children }) {
   // dataSource：'mock' 假資料（還沒載入、載入失敗或 USE_MOCK）/ 'api' 後端資料
   // 載入失敗時保留假資料，畫面不會空掉，錯誤放在 loadError 給畫面顯示
   const [dataSource, setDataSource] = useState('mock');
+  const [brandCars, setBrandCars] = useState([]); // 芷璇加：後端給的自家品牌車款（首頁幻燈片）
   const [loading, setLoading] = useState(!api.USE_MOCK);
   const [loadError, setLoadError] = useState(null);
 
@@ -47,6 +48,7 @@ export function CustomerProvider({ children }) {
       setCustomers(data.customers);
       setTodos(data.todos);
       setFollowUps(data.followUps);
+      setBrandCars(data.cars || []); // 芷璇加
       // 芷璇加：後端有業務員資料就換上去（登入後才會是自己的資料）
       if (data.salesperson) setProfile((prev) => ({ ...prev, ...data.salesperson }));
       setDataSource('api');
@@ -144,6 +146,8 @@ export function CustomerProvider({ children }) {
   async function saveProfile(data) {
     const saved = await api.saveSalesperson({ ...data, email: (authUser && authUser.email) || profile.email });
     setProfile((prev) => ({ ...prev, ...data, ...(saved || {}) }));
+    // 芷璇加：換了品牌就重新載入，首頁幻燈片才會換成新品牌的車
+    if (data.brand && data.brand !== profile.brand) reload();
     return saved;
   }
 
@@ -381,6 +385,7 @@ export function CustomerProvider({ children }) {
         onboarded,
         setOnboarded,
         profile,
+        brandCars,
         register,
         termsAgreed,
         setTermsAgreed,

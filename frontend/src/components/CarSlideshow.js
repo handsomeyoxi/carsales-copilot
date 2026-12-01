@@ -1,8 +1,10 @@
 // 首頁的新車幻燈片：依業務員的品牌，隨機順序輪播該品牌車款，每 4 秒換一張
 // 版面：車名在上、整台車置中、下面一行簡短資訊
-// 目前用通用的示意車圖（依 SUV / 轎車 / 電動車），之後在 cars.js 加上 image 網址就會改顯示原廠照片
+// 芷璇改：優先用後端給的車款（cars，依業務員品牌產生），有維基百科照片就顯示照片
+//   照片是 CC BY-SA 授權：一定要顯示 image.credit，並連到 image.fileUrl（授權規定）
+// 後端沒有資料時，才用 cars.js 的示範車款＋通用示意車圖（依 SUV / 轎車 / 電動車）
 import { useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { catalog } from '../data/cars';
 import { colors, radius } from '../theme';
 
@@ -21,13 +23,33 @@ function shuffle(list) {
   return a;
 }
 
-export default function CarSlideshow({ brand, onPressCar }) {
+// 後端車款 → 幻燈片用的格式
+function fromBackend(c) {
+  const img = c.image && (c.image.thumbUrl || c.image.url) ? c.image : null;
+  return {
+    id: c.id,
+    name: c.name,
+    type: c.type || '',
+    priceFrom: c.priceFrom,
+    photo: img ? img.thumbUrl || img.url : null,
+    credit: img ? img.credit || 'Wikimedia Commons' : null,
+    creditUrl: img ? img.fileUrl || img.pageUrl || null : null,
+  };
+}
+
+export default function CarSlideshow({ brand, cars: backendCars, onPressCar }) {
   const cars = useMemo(() => {
+    // 只用這個品牌的車（剛換品牌、還沒重新載入時，舊品牌的車不要顯示）
+    const fromApi = (backendCars || [])
+      .filter((c) => c && c.name && (!c.brand || c.brand === brand))
+      .map(fromBackend);
+    if (fromApi.length > 0) return shuffle(fromApi);
+
     const list = catalog[brand];
     // 還沒有車款資料的品牌：先放一張品牌示意卡
     if (!list) return brand ? [{ id: 'placeholder', name: brand, type: '轎車', placeholder: true }] : [];
     return shuffle(list);
-  }, [brand]);
+  }, [brand, backendCars]);
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
@@ -46,20 +68,26 @@ export default function CarSlideshow({ brand, onPressCar }) {
 
   const car = cars[index % cars.length];
   const go = (d) => setIndex((i) => (i + d + cars.length) % cars.length);
-  const source = car.image ? { uri: car.image } : carImages[car.type] || carImages['轎車'];
+  const price = car.priceFrom ? `・參考價格 ${car.priceFrom} 萬起` : '';
+  const info = car.placeholder ? '新車資料準備中' : `${car.type}${price}`;
 
   return (
     <View>
       <Pressable style={styles.slide} onPress={() => onPressCar && !car.placeholder && onPressCar(car)}>
-        {/* 地板的光暈 */}
-        <View style={styles.glow} />
+        {car.photo ? (
+          // 有照片：照片放在下半部，車名在上
+          <Image source={{ uri: car.photo }} style={styles.photo} resizeMode="cover" />
+        ) : (
+          // 沒照片：地板的光暈
+          <View style={styles.glow} />
+        )}
 
         <Text style={styles.name}>{car.name}</Text>
-        <Text style={styles.sub}>
-          {car.placeholder ? '新車資料準備中' : `${car.type}・示範價格 ${car.priceFrom} 萬起`}
-        </Text>
+        {!!info && <Text style={styles.sub}>{info}</Text>}
 
-        <Image source={source} style={styles.car} resizeMode="contain" />
+        {!car.photo && (
+          <Image source={carImages[car.type] || carImages['轎車']} style={styles.car} resizeMode="contain" />
+        )}
 
         {cars.length > 1 && (
           <>
@@ -73,10 +101,19 @@ export default function CarSlideshow({ brand, onPressCar }) {
         )}
       </Pressable>
 
+      {/* 照片來源：CC BY-SA 規定要標註，點了打開維基共享資源的原始檔案頁 */}
+      {car.photo && car.credit ? (
+        <Pressable onPress={() => car.creditUrl && Linking.openURL(car.creditUrl)} hitSlop={6}>
+          <Text style={styles.credit} numberOfLines={1}>
+            📷 {car.credit}
+          </Text>
+        </Pressable>
+      ) : null}
+
       {cars.length > 1 && (
         <View style={styles.dots}>
           {cars.map((c, i) => (
-            <View key={c.id} style={[styles.dot, i === index % cars.length && styles.dotOn]} />
+            <View key={c.id || i} style={[styles.dot, i === index % cars.length && styles.dotOn]} />
           ))}
         </View>
       )}
@@ -104,6 +141,7 @@ const styles = StyleSheet.create({
   name: { color: '#fff', fontSize: 22, fontWeight: '600', letterSpacing: 0.5 },
   sub: { color: 'rgba(255,255,255,0.65)', fontSize: 12, marginTop: 4 },
   car: { width: '76%', height: 120, marginTop: 6 },
+  photo: { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: 128 },
   arrow: {
     position: 'absolute',
     top: 110,
@@ -115,6 +153,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   arrowText: { color: '#fff', fontSize: 18, marginTop: -2 },
+  credit: { fontSize: 10, color: colors.subText, textAlign: 'right', marginTop: 4, textDecorationLine: 'underline' },
   dots: { flexDirection: 'row', justifyContent: 'center', marginTop: 8 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.border, marginHorizontal: 3 },
   dotOn: { width: 18, backgroundColor: colors.primary },
