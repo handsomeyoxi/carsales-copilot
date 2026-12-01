@@ -69,6 +69,16 @@ test("mergeTags：同一個值再講一次，保留上一次的變化紀錄", ()
   assert.deepEqual(merged[0].previous, prev);
 });
 
+test("mergeTags：只差空白（150 萬／150萬）算同一個值，不會出現變化紀錄", () => {
+  const merged = mergeTags(
+    [{ category: "預算", value: "150 萬", source: "manual" }, { category: "車型", value: "suv", source: "manual" }],
+    [{ category: "預算", value: "150萬" }, { category: "車型", value: "SUV" }],
+    "value"
+  );
+  assert.equal(merged.length, 2);
+  assert.ok(merged.every((t) => t.source === "manual" && !t.previous));
+});
+
 test("hardNeedsToNeeds 轉成前端 needs 格式", () => {
   const needs = hardNeedsToNeeds([
     { category: "車款", value: "BMW X5" },

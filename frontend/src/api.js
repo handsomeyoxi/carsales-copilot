@@ -193,6 +193,9 @@ export function toAnalysis(c) {
       reason: (latest.lifecycle && latest.lifecycle.stage_reason) || '',
       nextAction: (latest.lifecycle && latest.lifecycle.next_action) || '',
     },
+    // 芷璇新增：推薦自家車款（每台附 comparisons：跟對手的比較）、對手車款 [{ name, source }]
+    recommended: Array.isArray(c.recommendedCars) ? c.recommendedCars : [],
+    rivals: Array.isArray(c.rivalCars) ? c.rivalCars : [],
     probability: {
       percentage: close.percentage ?? c.closeProbability ?? null,
       level: close.level || '',

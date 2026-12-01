@@ -276,6 +276,9 @@ exports.analyzeConversation = functions.runWith({ timeoutSeconds: 300 }).https.o
       latestConversationId: conversationRef.id,
       closeAnalysis: result.close_probability,
       competitorComparison: result.competitor_comparison,
+      // 芷璇新增：推薦自家車款（每台附跟對手的比較）、對手車款
+      recommendedCars: result.recommended_cars,
+      rivalCars: result.rival_cars,
       // AI 摘要頁用：最近一次對話的重點、生命週期判斷理由（不用另外再查 conversations）
       latestAnalysis: {
         conversationId: conversationRef.id,
