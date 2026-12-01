@@ -29,7 +29,9 @@ function levelOf(percentage) {
 
 // 送給 AI 的車款資料：保留車款本身的欄位（features、usage、price 等），拿掉時間戳之類 AI 用不到的欄位
 function carsForPrompt(cars) {
-  return cars.map(({ createdAt, updatedAt, ...car }) => ({
+  // 照片、來源等欄位對 AI 沒用，不放進 prompt（省 token）
+  // eslint-disable-next-line no-unused-vars
+  return cars.map(({ createdAt, updatedAt, image, imageCheckedAt, source, ...car }) => ({
     ...car,
     car_id: car.car_id || car.id,
   }));
