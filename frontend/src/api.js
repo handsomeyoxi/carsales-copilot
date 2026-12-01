@@ -118,6 +118,7 @@ export async function fetchDashboard(salespersonId = SALESPERSON_ID) {
   return {
     stats: data.stats,
     salesperson: data.salesperson || null, // 芷璇加：登入後用來載入業務員資料
+    cars: data.cars || [], // 芷璇加：業務員品牌的車款（首頁幻燈片用，image 有維基百科照片）
     customers: data.customers.map(toCustomer),
     todos: data.todos.map(toTodo),
     followUps: data.followUps.map(toFollowUp),

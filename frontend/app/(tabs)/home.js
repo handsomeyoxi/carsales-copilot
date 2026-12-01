@@ -30,7 +30,7 @@ function GridButton({ icon, title, count, hint, tint, onPress }) {
 }
 
 export default function HomeScreen() {
-  const { profile, customers, todos, tagReviews, activeSession, getCustomer, followUps } = useCustomers();
+  const { profile, customers, todos, tagReviews, activeSession, getCustomer, followUps, brandCars } = useCustomers();
   const today = new Date();
   const todayStr = todayISO();
 
@@ -64,7 +64,7 @@ export default function HomeScreen() {
           </Pressable>
         )}
 
-        <CarSlideshow brand={profile.brand} />
+        <CarSlideshow brand={profile.brand} cars={brandCars} />
 
         <Text style={styles.sectionTitle}>今天要做的事</Text>
         <View style={styles.grid}>
