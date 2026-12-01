@@ -73,17 +73,18 @@ export default function CarSlideshow({ brand, cars: backendCars, onPressCar }) {
 
   return (
     <View>
-      <Pressable style={styles.slide} onPress={() => onPressCar && !car.placeholder && onPressCar(car)}>
-        {car.photo ? (
-          // 有照片：照片放在下半部，車名在上
-          <Image source={{ uri: car.photo }} style={styles.photo} resizeMode="cover" />
-        ) : (
-          // 沒照片：地板的光暈
-          <View style={styles.glow} />
-        )}
+      <Pressable
+        style={[styles.slide, car.photo && styles.slidePhoto]}
+        onPress={() => onPressCar && !car.placeholder && onPressCar(car)}
+      >
+        {/* 沒照片：地板的光暈 */}
+        {!car.photo && <View style={styles.glow} />}
 
         <Text style={styles.name}>{car.name}</Text>
         {!!info && <Text style={styles.sub}>{info}</Text>}
+
+        {/* 有照片：照片照 3:2 的比例放在車名下面，高度跟著寬度變，整台車才不會被裁掉 */}
+        {car.photo && <Image source={{ uri: car.photo }} style={styles.photo} resizeMode="cover" />}
 
         {!car.photo && (
           <Image source={carImages[car.type] || carImages['轎車']} style={styles.car} resizeMode="contain" />
@@ -141,10 +142,11 @@ const styles = StyleSheet.create({
   name: { color: '#fff', fontSize: 22, fontWeight: '600', letterSpacing: 0.5 },
   sub: { color: 'rgba(255,255,255,0.65)', fontSize: 12, marginTop: 4 },
   car: { width: '76%', height: 120, marginTop: 6 },
-  photo: { position: 'absolute', left: 0, right: 0, bottom: 0, width: '100%', height: 128 },
+  slidePhoto: { height: undefined }, // 有照片時不固定高度，跟著照片比例
+  photo: { width: '100%', aspectRatio: 3 / 2, marginTop: 12 },
   arrow: {
     position: 'absolute',
-    top: 110,
+    top: '55%',
     width: 28,
     height: 28,
     borderRadius: 14,
