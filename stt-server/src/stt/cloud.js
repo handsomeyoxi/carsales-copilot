@@ -11,15 +11,51 @@ export async function transcribeCloud(providerName, buffer, filename, prompt) {
   const { client, sttModel } = await getProvider(providerName);
   if (!sttModel) throw new Error(`${providerName} 不提供語音轉文字`);
   const { toFile } = await import('openai');
+  const model = process.env.STT_MODEL || sttModel;
+  // Whisper 模型才有 verbose_json（每一小段附 no_speech_prob 等分數）；gpt-4o-transcribe 只支援 json
+  const verbose = /whisper/i.test(model);
 
   const res = await callProvider(providerName, async () => client.audio.transcriptions.create({
     file: await toFile(buffer, filename),
-    model: process.env.STT_MODEL || sttModel,
+    model,
     // 指定 zh 可避免整段被判成英文；英文單字仍會照原樣保留
     language: 'zh',
     prompt,
-    response_format: 'json',
+    response_format: verbose ? 'verbose_json' : 'json',
     temperature: 0,
   }));
-  return res.text ?? '';
+  return verbose && Array.isArray(res.segments) ? cleanSegments(res.segments) : (res.text ?? '');
+}
+
+// Whisper 在沒人講話時常「編」出影片字幕常見的句子
+const HALLUCINATIONS = [
+  /字幕/, /訂閱/, /点赞|點贊|按讚/, /打賞|打赏/, /轉發|转发/, /明鏡|明镜/, /點點欄目|点点栏目/,
+  /謝謝(大家)?(收看|觀看|觀賞)/, /谢谢(大家)?(收看|观看|观赏)/, /Amara/i, /請不吝|请不吝/,
+];
+
+/**
+ * 去掉沒人講話時的幻覺與重複（芷璇測試時發現：錄音後半段安靜時，Whisper 會編句子、重複前面的話）
+ * - no_speech_prob 高：模型自己也覺得這段沒有人聲
+ * - avg_logprob 很低：模型很沒把握
+ * - compression_ratio 很高：同一句一直重複（Whisper 典型的「卡住」）
+ * - 字幕類的固定幻覺句、和上一小段一模一樣的句子
+ * 門檻可用環境變數調整
+ */
+export function cleanSegments(segments) {
+  const noSpeechMax = Number(process.env.STT_NO_SPEECH_MAX ?? 0.6);
+  const logprobMin = Number(process.env.STT_LOGPROB_MIN ?? -1);
+  const compressionMax = Number(process.env.STT_COMPRESSION_MAX ?? 2.4);
+
+  const kept = [];
+  for (const s of segments) {
+    const text = (s.text ?? '').trim();
+    if (!text) continue;
+    if (typeof s.no_speech_prob === 'number' && s.no_speech_prob > noSpeechMax) continue;
+    if (typeof s.avg_logprob === 'number' && s.avg_logprob < logprobMin) continue;
+    if (typeof s.compression_ratio === 'number' && s.compression_ratio > compressionMax) continue;
+    if (HALLUCINATIONS.some((re) => re.test(text))) continue;
+    if (kept.length && kept[kept.length - 1] === text) continue;
+    kept.push(text);
+  }
+  return kept.join('');
 }

@@ -24,6 +24,14 @@ import { mergeKeywords } from './vocab.js';
 export const COLLECTION = 'conversations';
 export const segId = (seq) => String(seq).padStart(5, '0');
 
+// 前端傳來的音量（0~1）低於門檻就當作沒人講話；沒傳就照常辨識（舊版前端）
+const SILENCE_LEVEL = Number(process.env.SILENCE_LEVEL ?? 0.02);
+export function isSilent(level) {
+  if (level === undefined || level === null || level === '') return false;
+  const n = Number(level);
+  return Number.isFinite(n) && n < SILENCE_LEVEL;
+}
+
 export class HttpError extends Error {
   constructor(status, message, extra = {}) {
     super(message);
@@ -65,10 +73,21 @@ export function createConversationService(deps) {
   }
 
   // 2. 一段音檔 → 轉寫 → 存檔 → 回傳文字與即時關鍵字
-  async function addSegment(id, uid, { buffer, filename, mimetype, seq, startSec, durationSec }) {
+  async function addSegment(id, uid, { buffer, filename, mimetype, seq, startSec, durationSec, level }) {
     const { ref, data } = await load(id, uid);
     if (!buffer) throw new HttpError(400, '缺少音檔');
     if (!Number.isInteger(seq) || seq < 0) throw new HttpError(400, 'seq 錯誤');
+
+    // 前端量到這段幾乎沒聲音（level：0~1 的最大音量）→ 不送辨識，避免 Whisper 在安靜時編句子
+    // 段落還是要存（空白），finalize 才知道這段有收到
+    if (isSilent(level)) {
+      await ref.collection('segments').doc(segId(seq)).set({
+        seq, text: '', candidates: null, keywords: [], silent: true,
+        startSec: Number(startSec) || 0, durationSec: Number(durationSec) || 0, audioPath: null,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return { seq, text: '', keywords: [], silent: true };
+    }
 
     // 取上一段文字當提示詞，讓兩段之間接得起來（上一段若還沒到就略過）
     const prevSnap = seq > 0 ? await ref.collection('segments').doc(segId(seq - 1)).get() : null;
@@ -115,11 +134,14 @@ export function createConversationService(deps) {
       throw new HttpError(409, '還有音檔沒上傳完', { missing });
     }
     if (segments.length === 0) throw new HttpError(400, '沒有任何錄音內容');
+    // 安靜的段落（沒文字）不送去整理；全部都安靜就直接告訴使用者
+    const spoken = segments.filter((x) => (x.text ?? '').trim());
+    if (spoken.length === 0) throw new HttpError(400, '整段錄音都沒有聽到說話聲，請確認麥克風');
 
     await ref.update({ status: 'organizing', durationSec });
     let organized;
     try {
-      organized = await organizeTranscript(segments);
+      organized = await organizeTranscript(spoken);
     } catch (err) {
       await ref.update({ status: 'error', error: err.code ?? 'ORGANIZE_FAILED' });
       throw err;
