@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import BackHeader from '../src/components/BackHeader';
+import CarCompare from '../src/components/CarCompare';
 import Chip from '../src/components/Chip';
 import CustomerTags from '../src/components/CustomerTags';
 import ProbabilityBar from '../src/components/ProbabilityBar';
@@ -73,6 +74,7 @@ export default function CustomerSectionScreen() {
   const recs = recommendCars(customer, brand);
   const deal = dealAnalysis(customer);
   const cmp = compareWithRival(customer, brand);
+  const hasAICompare = (customer.recommendedCars || []).some((c) => c.comparisons && c.comparisons.length > 0);
   const myTodos = todos.filter((t) => t.customerId === id);
   const nextFollow = followUps.find((f) => f.customerId === id);
   const myConsent = consents.find((c) => c.customerId === id && c.status === 'active');
@@ -170,7 +172,9 @@ export default function CustomerSectionScreen() {
             ))}
           </View>
 
-          <Text style={styles.subLabel}>💡 推薦 {brand} 車款</Text>
+          <Text style={styles.subLabel}>
+            💡 推薦 {brand} 車款{recs.length > 0 && recs[0].fromAI ? '（AI 依對話推薦）' : ''}
+          </Text>
           {recs.map((r, i) => (
             <View key={r.id} style={[styles.recCard, i === 0 && styles.recBest]}>
               <View style={styles.recTop}>
@@ -180,9 +184,10 @@ export default function CustomerSectionScreen() {
                     {r.name}
                     {i === 0 ? '  ⭐ 最推薦' : ''}
                   </Text>
-                  <Text style={styles.recPrice}>示範價格 {r.priceFrom} 萬起</Text>
+                  {r.priceFrom ? <Text style={styles.recPrice}>示範價格 {r.priceFrom} 萬起</Text> : null}
                 </View>
               </View>
+              {r.reason ? <Text style={styles.recWhy}>{r.reason}</Text> : null}
               {r.reasons.map((reason) => (
                 <Text key={reason} style={styles.recReason}>
                   ✓ {reason}
@@ -208,7 +213,7 @@ export default function CustomerSectionScreen() {
           </View>
 
           <Text style={styles.subLabel}>為什麼這樣分析</Text>
-          <Text style={styles.why}>{deal.why}</Text>
+          {deal.why ? <Text style={styles.why}>{deal.why}</Text> : null}
           {deal.positive.map((s) => (
             <Text key={s} style={[styles.signal, { color: colors.green }]}>
               ＋ {s}
@@ -220,7 +225,16 @@ export default function CustomerSectionScreen() {
             </Text>
           ))}
 
-          {cmp && (
+          {deal.suggestion ? (
+            <View style={styles.pitch}>
+              <Text style={styles.pitchText}>💡 {deal.suggestion}</Text>
+            </View>
+          ) : null}
+
+          {/* 芷璇改：有 AI 的推薦車款比較就用（跟 AI 摘要頁同一個元件），沒有才顯示示範版 */}
+          {hasAICompare ? (
+            <CarCompare cars={customer.recommendedCars} rivals={customer.rivalCars} />
+          ) : cmp && (
             <>
               <Text style={styles.subLabel}>⚔️ 自家 vs 競品</Text>
               <View style={styles.cmpRow}>
@@ -246,7 +260,9 @@ export default function CustomerSectionScreen() {
               </View>
             </>
           )}
-          <Text style={styles.note}>示範內容，正式版由 AI 依對話與原廠規格產生</Text>
+          <Text style={styles.note}>
+            {deal.fromAI ? 'AI 依最近一次錄音對話分析' : '示範內容：錄一段對話後，會改成 AI 依對話分析的結果'}
+          </Text>
         </Section>
         )}
 
@@ -316,6 +332,7 @@ const styles = StyleSheet.create({
   recIcon: { fontSize: 26, marginRight: 10 },
   recName: { fontSize: 15, fontWeight: '700', color: colors.text },
   recPrice: { fontSize: 12, color: colors.subText },
+  recWhy: { fontSize: 13, color: colors.text, lineHeight: 19, marginBottom: 4 },
   recReason: { fontSize: 13, color: colors.green, lineHeight: 20 },
   recWarn: { fontSize: 12, color: colors.orange, marginTop: 4 },
   probRow: { flexDirection: 'row', alignItems: 'baseline', marginBottom: 6 },
