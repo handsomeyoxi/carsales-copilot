@@ -1,6 +1,6 @@
 // 標籤的共用邏輯（原本寫在 index.js，搬出來是為了可以單獨測試：這個檔不需要 Firebase 也能載入）
 // - normalizeInsight：整理 analyzeInsight 的 AI 回傳，類別一定在 tagCategories.js 的清單裡
-// - mergeTags：新舊標籤合併（手動標籤不會被 AI 蓋掉）
+// - mergeTags：新舊標籤合併（預算等單一答案類別以最新談話為準，並記下舊值）
 // - hardNeedsToNeeds：硬需求標籤 → 前端客戶頁用的 needs 格式
 const {
   HARD_NEED_CATEGORIES,
@@ -71,26 +71,36 @@ function normalizeInsight(raw) {
 }
 
 // 把這次對話的新標籤併入客戶原有的標籤
-// - 業務員手動加的標籤（source: "manual"）永遠保留，AI 不能蓋掉
-// - 只會有一個答案的類別（例如預算）：有手動標籤時，AI 在這個類別的新標籤直接忽略
-// - 同一類別、同一內容的 AI 標籤：用新的取代舊的
-// - 只會有一個答案的類別：AI 的新標籤出現時，舊的 AI 標籤整個換掉
-// - 其他：新舊都保留
+// - 只會有一個答案的類別（例如預算）：以最新一次談話為準，新的 AI 標籤直接取代舊的（手動填的也一樣）
+//   內容不一樣時，把舊值存在 previous：{ value, source, changedAt }，前端顯示「原本 300 萬 → 11/30 談話改為 150 萬」
+//   （芷璇修改：客戶改變想法本身就是重要訊息，業務需要知道）
+// - 其他類別：業務員手動加的標籤（source: "manual"）永遠保留；同一類別、同一內容的 AI 標籤用新的取代舊的；新舊都保留
+// - AI 這次講的跟手動標籤一模一樣：保留手動標籤（維持已確認）
 // - 以前沒有 source 的舊資料，當成 AI 標籤處理
 function mergeTags(oldTags, newTags, textField) {
   const keyOf = (t) => `${t.category}|${t[textField]}`;
-  const existing = Array.isArray(oldTags) ? oldTags : [];
+  const existing = (Array.isArray(oldTags) ? oldTags : []).filter(Boolean);
+  const now = new Date().toISOString();
 
-  const manualTags = existing.filter((t) => t && t.source === "manual");
-  const manualKeys = new Set(manualTags.map(keyOf));
-  const lockedCategories = new Set(
-    manualTags.map((t) => t.category).filter((c) => SINGLE_VALUE_CATEGORIES.includes(c))
-  );
+  const manualKeys = new Set(existing.filter((t) => t.source === "manual").map(keyOf));
 
   const incoming = (Array.isArray(newTags) ? newTags : [])
     .filter((t) => t && t.category && t[textField])
-    .filter((t) => !manualKeys.has(keyOf(t)) && !lockedCategories.has(t.category))
-    .map((t) => ({ ...t, source: "ai" }));
+    .filter((t) => !manualKeys.has(keyOf(t)))
+    .map((t) => {
+      const tag = { ...t, source: "ai" };
+      if (SINGLE_VALUE_CATEGORIES.includes(t.category)) {
+        // 舊值：手動的優先，其次是最後一個
+        const same = existing.filter((o) => o.category === t.category);
+        const old = same.find((o) => o.source === "manual") || same[same.length - 1];
+        if (old && old[textField] !== t[textField]) {
+          tag.previous = { value: old[textField], source: old.source || "ai", changedAt: now };
+        } else if (old && old.previous) {
+          tag.previous = old.previous; // 內容沒變：保留上一次的變化紀錄
+        }
+      }
+      return tag;
+    });
 
   const incomingKeys = new Set(incoming.map(keyOf));
   const replacedCategories = new Set(
@@ -99,9 +109,7 @@ function mergeTags(oldTags, newTags, textField) {
 
   const kept = existing.filter(
     (t) =>
-      t &&
-      (t.source === "manual" ||
-        (!incomingKeys.has(keyOf(t)) && !replacedCategories.has(t.category)))
+      !replacedCategories.has(t.category) && (t.source === "manual" || !incomingKeys.has(keyOf(t)))
   );
 
   return [...kept, ...incoming];

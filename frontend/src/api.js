@@ -169,6 +169,10 @@ export function toAnalysis(c) {
     evidence: t.evidence || '',
     // 業務員確認或修正過的標籤（source: manual）
     review: t.source === 'manual' ? { status: t.review || 'confirmed', value: text } : null,
+    // 芷璇新增：業務在表單自己填的（沒有 AI 信心值）→ 畫面顯示「業務填寫」，不顯示 AI 信心
+    byHand: t.source === 'manual' && (t.confidence === undefined || t.confidence === null),
+    // 芷璇新增：預算等單一答案類別被新談話改掉時，後端記下的舊值 { value, source, changedAt }
+    previous: t.previous && t.previous.value ? t.previous : null,
   });
 
   const analyzedAt = latest.analyzedAt ? new Date(latest.analyzedAt) : null;

@@ -42,9 +42,13 @@ function TagRow({ item, tone, review, onConfirm, onSave, isLast }) {
       </View>
 
       <View style={styles.itemBottom}>
-        <Text style={[styles.conf, low && !review && { color: colors.orange }]}>
-          AI 信心 {Math.round(item.confidence * 100)}%{low && !review ? ' · 待確認' : ''}
-        </Text>
+        {item.byHand ? (
+          <Text style={styles.conf}>業務填寫</Text>
+        ) : (
+          <Text style={[styles.conf, low && !review && { color: colors.orange }]}>
+            AI 信心 {Math.round(item.confidence * 100)}%{low && !review ? ' · 待確認' : ''}
+          </Text>
+        )}
 
         {editing ? (
           <Pressable
@@ -69,8 +73,25 @@ function TagRow({ item, tone, review, onConfirm, onSave, isLast }) {
           </View>
         )}
       </View>
+
+      {/* 芷璇新增：客戶改變想法（例如預算）→ 顯示舊值、改變的日期、客戶原話 */}
+      {item.previous && item.previous.value !== value ? (
+        <View style={styles.changeBox}>
+          <Text style={styles.changeText}>
+            原本 <Text style={styles.changeOld}>{item.previous.value}</Text> → {changeDate(item.previous.changedAt)}談話改為{' '}
+            <Text style={styles.changeNew}>{value}</Text>
+          </Text>
+          {item.evidence ? <Text style={styles.changeQuote}>客戶原話：「{item.evidence}」</Text> : null}
+        </View>
+      ) : null}
     </View>
   );
+}
+
+// 「2026-11-30T13:49:00Z」→「11/30 」；沒有日期就回傳「這次」
+function changeDate(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()} ` : '這次';
 }
 
 function AgentSection({ title, items, tone, customerId }) {
@@ -320,6 +341,11 @@ const styles = StyleSheet.create({
   },
   conf: { fontSize: 11, color: colors.subText },
   reviewed: { fontSize: 12, color: colors.green },
+  changeBox: { backgroundColor: colors.orangeLight, borderRadius: radius.sm, padding: 8, marginTop: 8, marginLeft: 56 },
+  changeText: { fontSize: 12, color: colors.text, lineHeight: 18 },
+  changeOld: { color: colors.subText, textDecorationLine: 'line-through' },
+  changeNew: { color: colors.orange, fontWeight: '700' },
+  changeQuote: { fontSize: 11, color: colors.subText, marginTop: 3, lineHeight: 16 },
   smallBtn: {
     borderWidth: 1,
     borderColor: colors.border,

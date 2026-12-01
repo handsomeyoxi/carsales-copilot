@@ -33,25 +33,40 @@ test("normalizeInsight：AI 回傳壞掉也不會丟錯", () => {
   assert.deepEqual(r, { hard_needs: [], emotional_values: [], concerns: [], emotion: null });
 });
 
-test("mergeTags：手動標籤不會被 AI 蓋掉，單一答案類別會被取代", () => {
+test("mergeTags：單一答案類別以最新談話為準，並記下舊值", () => {
   const old = [
-    { category: "預算", value: "300 萬", source: "ai" },
+    { category: "預算", value: "300 萬", source: "manual" },
     { category: "配備", value: "ADAS", source: "manual" },
-    { category: "購車時間", value: "年底", source: "manual" },
+    { category: "購車時間", value: "年底", source: "ai" },
+    { category: "付款方式", value: "分期", source: "manual" },
   ];
   const merged = mergeTags(
     old,
     [
-      { category: "預算", value: "400 萬" },
+      { category: "預算", value: "150 萬" },
       { category: "配備", value: "ADAS" },
       { category: "購車時間", value: "下個月" },
+      { category: "付款方式", value: "分期" },
     ],
     "value"
   );
   assert.deepEqual(
     merged.map((t) => `${t.category}:${t.value}:${t.source}`).sort(),
-    ["配備:ADAS:manual", "購車時間:年底:manual", "預算:400 萬:ai"].sort()
+    ["配備:ADAS:manual", "付款方式:分期:manual", "購車時間:下個月:ai", "預算:150 萬:ai"].sort()
   );
+  const budget = merged.find((t) => t.category === "預算");
+  assert.equal(budget.previous.value, "300 萬");
+  assert.equal(budget.previous.source, "manual");
+  assert.ok(budget.previous.changedAt);
+  assert.equal(merged.find((t) => t.category === "購車時間").previous.value, "年底");
+  assert.equal(merged.find((t) => t.category === "付款方式").previous, undefined);
+});
+
+test("mergeTags：同一個值再講一次，保留上一次的變化紀錄", () => {
+  const prev = { value: "300 萬", source: "manual", changedAt: "2026-11-30T13:49:00.000Z" };
+  const merged = mergeTags([{ category: "預算", value: "150 萬", source: "ai", previous: prev }], [{ category: "預算", value: "150 萬" }], "value");
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].previous, prev);
 });
 
 test("hardNeedsToNeeds 轉成前端 needs 格式", () => {
