@@ -1,12 +1,36 @@
 // 客戶詳情頁用的「推薦自家車款」「成交機率分析」「競品比較」
-// 目前是前端用規則算的示範版；之後可以改成呼叫後端 AI，回傳一樣的格式就好
+// 芷璇改：有後端 AI 分析的資料（recommendedCars、closeAnalysis）就優先用，回傳的格式跟示範版一樣（多一個 fromAI: true）
+// 沒有 AI 分析過的客戶，才用下面前端規則算的示範版
 import { analysis } from '../data/mockData';
 import { brandOf, catalog } from '../data/cars';
 
-// ① 推薦自家品牌車款：依車型、預算、在意的配備打分數，取前兩名
+// 後端 AI 推薦的車款 → 跟示範版一樣的格式（圖示、價格從 cars.js 的目錄找，找不到就不顯示價格）
+function fromAIRecommendations(list, brand, needs) {
+  const models = catalog[brand] || [];
+  return list.map((c) => {
+    const m = models.find((x) => x.id === c.car_id || x.name === c.car_name) || {};
+    const priceFrom = m.priceFrom || null;
+    return {
+      ...m,
+      id: c.car_id || m.id || c.car_name,
+      name: c.car_name || m.name,
+      icon: m.icon || '🚗',
+      priceFrom,
+      reason: c.reason || '',
+      reasons: (c.matched_needs || []).map((n) => `符合「${n}」`),
+      overBudget: needs.budgetMax && priceFrom ? priceFrom > needs.budgetMax : false,
+      fromAI: true,
+    };
+  });
+}
+
+// ① 推薦自家品牌車款：有 AI 推薦就用 AI 的；沒有就依車型、預算、在意的配備打分數，取前兩名
 export function recommendCars(customer, brand) {
   const models = catalog[brand] || [];
   const needs = customer.needs || {};
+  if (Array.isArray(customer.recommendedCars) && customer.recommendedCars.length > 0) {
+    return fromAIRecommendations(customer.recommendedCars, brand, needs);
+  }
   const scored = models.map((m) => {
     let score = 0;
     const reasons = [];
@@ -43,19 +67,40 @@ export function compareWithRival(customer, brand) {
   const top = recommendCars(customer, brand)[0];
   if (!top) return null;
   const otherCar = (customer.needs?.lookingAt || []).find((c) => brandOf(c) !== brand);
-  const rivalName = otherCar || top.rival.name;
-  const sameAsCatalogRival = rivalName === top.rival.name;
+  // AI 推薦的車不一定在 cars.js 的目錄裡，這時候沒有 rival、strengths
+  const catalogRival = top.rival || null;
+  const rivalName = otherCar || (catalogRival && catalogRival.name);
+  if (!rivalName) return null;
+  const sameAsCatalogRival = catalogRival && rivalName === catalogRival.name;
   return {
     ours: top,
     rivalName,
-    ourStrengths: top.strengths,
-    theirStrengths: sameAsCatalogRival ? top.rival.strengths : ['（AI 會依對手規格表產生）'],
-    pitch: top.pitch,
+    ourStrengths: top.strengths || [],
+    theirStrengths: sameAsCatalogRival ? catalogRival.strengths : ['（AI 會依對手規格表產生）'],
+    pitch: top.pitch || '',
   };
 }
 
 // ③ 成交機率分析：有 AI 分析結果就用，沒有就依客戶狀態推估
 export function dealAnalysis(customer) {
+  // 後端 AI 分析（analyzeAfterConversation 存的 closeAnalysis）
+  const ai = customer.closeAnalysis;
+  if (ai && ai.percentage !== null && ai.percentage !== undefined) {
+    const p = Number(ai.percentage);
+    const lifecycle = (customer.latestAnalysis && customer.latestAnalysis.lifecycle) || {};
+    return {
+      percentage: p,
+      level: ai.level || (p >= 70 ? '高' : p >= 40 ? '中' : '低'),
+      positive: ai.positive_signals || [],
+      risk: ai.risk_signals || [],
+      suggestion: ai.suggestion || '',
+      why: ai.why || '',
+      stage: customer.stage,
+      nextAction: lifecycle.next_action || '',
+      fromAI: true,
+    };
+  }
+
   const a = analysis[customer.id];
   if (a) return { ...a.probability, stage: a.lifecycle.stage, nextAction: a.lifecycle.nextAction };
 

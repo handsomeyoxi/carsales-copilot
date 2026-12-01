@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import ProbabilityBar from '../src/components/ProbabilityBar';
 import BackHeader from '../src/components/BackHeader';
+import CarCompare from '../src/components/CarCompare';
 import SectionTitle from '../src/components/SectionTitle';
 import StageTracker from '../src/components/StageTracker';
 import Tag from '../src/components/Tag';
@@ -75,7 +76,7 @@ function TagRow({ item, tone, review, onConfirm, onSave, isLast }) {
       </View>
 
       {/* 芷璇新增：客戶改變想法（例如預算）→ 顯示舊值、改變的日期、客戶原話 */}
-      {item.previous && !sameText(item.previous.value, value) ? (
+      {item.previous && !sameText(item.previous.value, value, item.label) ? (
         <View style={styles.changeBox}>
           <Text style={styles.changeText}>
             原本 <Text style={styles.changeOld}>{item.previous.value}</Text> → {changeDate(item.previous.changedAt)}談話改為{' '}
@@ -88,10 +89,19 @@ function TagRow({ item, tone, review, onConfirm, onSave, isLast }) {
   );
 }
 
-// 只差空白或大小寫（「150 萬」和「150萬」）算沒有改變，不顯示變化框
-function sameText(a, b) {
-  const norm = (v) => String(v ?? '').replace(/\s+/g, '').toLowerCase();
-  return norm(a) === norm(b);
+// 這些情況算「沒有改變」，不顯示變化框：
+// - 只差空白或大小寫：「150 萬」和「150萬」
+// - 只差「約、大概、左右」這類修飾詞：「約 400 萬」和「400 萬」
+// - 預算的數字一樣：「預算 400 萬左右」和「400萬」
+const FILLER = /約|大約|大概|差不多|左右|上下|以內|以下|預算|元/g;
+function sameText(a, b, category) {
+  const norm = (v) => String(v ?? '').replace(/\s+/g, '').toLowerCase().replace(FILLER, '');
+  if (norm(a) === norm(b)) return true;
+  if (category === '預算') {
+    const nums = (v) => (String(v ?? '').replace(/,/g, '').match(/\d+(\.\d+)?/g) || []).map(Number).join('/');
+    return nums(a) !== '' && nums(a) === nums(b);
+  }
+  return false;
 }
 
 // 「2026-11-30T13:49:00Z」→「11/30 」；沒有日期就回傳「這次」
@@ -157,121 +167,6 @@ function RecommendSection({ cars }) {
   );
 }
 
-// 一排可以點的按鈕
-function Chips({ items, selected, onSelect, dark }) {
-  return (
-    <View style={styles.chips}>
-      {items.map((label, i) => (
-        <Pressable
-          key={`${label}-${i}`}
-          onPress={() => onSelect(i)}
-          style={[styles.chip, i === selected && (dark ? styles.chipOnDark : styles.chipOn)]}
-        >
-          <Text style={[styles.chipText, i === selected && styles.chipTextOn]}>{label}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
-function ProsCons({ title, pros, cons, ours }) {
-  return (
-    <View style={[styles.carBox, ours ? styles.carOurs : styles.carTheirs]}>
-      <Text style={[styles.carName, ours && { color: colors.primary }]}>{title}</Text>
-      {pros.length > 0 && <Text style={styles.proTitle}>＋ 優點</Text>}
-      {pros.map((t) => (
-        <Text key={`p-${t}`} style={styles.pcItem}>
-          ・{t}
-        </Text>
-      ))}
-      {cons.length > 0 && <Text style={styles.conTitle}>－ 缺點</Text>}
-      {cons.map((t) => (
-        <Text key={`c-${t}`} style={styles.pcItem}>
-          ・{t}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
-// 芷璇新增：成交分析分頁「競品比較」：選自家推薦車款 × 選對手 → 雙方優缺點、怎麼比、客戶問到缺點怎麼回
-function CompareSection({ cars, rivals }) {
-  const [carIdx, setCarIdx] = useState(0);
-  const [rivalIdx, setRivalIdx] = useState(0);
-  const withCompare = (cars || []).filter((c) => c.comparisons && c.comparisons.length > 0);
-  if (withCompare.length === 0) return null;
-
-  const car = withCompare[Math.min(carIdx, withCompare.length - 1)];
-  // 對手的順序照 rivals（客戶提到的在前面），只列這台車有比較資料的對手
-  const order = (rivals || []).map((r) => r.name);
-  const pairs = [...car.comparisons].sort((a, b) => {
-    const ia = order.indexOf(a.rival_car);
-    const ib = order.indexOf(b.rival_car);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-  });
-  const pair = pairs[Math.min(rivalIdx, pairs.length - 1)];
-  const sourceOf = (name) => {
-    const r = (rivals || []).find((x) => x.name === name);
-    return r && r.source === 'mentioned' ? '客戶提到' : '同級';
-  };
-
-  return (
-    <>
-      <SectionTitle title="競品比較" />
-      <View style={styles.card}>
-        <View style={{ paddingVertical: 8 }}>
-          <Text style={styles.stepText}>① 選自家推薦車款</Text>
-          <Chips
-            items={withCompare.map((c, i) => (i === 0 && withCompare.length > 1 ? `${c.car_name}（最適合）` : c.car_name))}
-            selected={withCompare.indexOf(car)}
-            onSelect={(i) => {
-              setCarIdx(i);
-              setRivalIdx(0);
-            }}
-          />
-          <Text style={styles.stepText}>② 選要比較的對手</Text>
-          <Chips
-            dark
-            items={pairs.map((p) => `${p.rival_car}・${sourceOf(p.rival_car)}`)}
-            selected={pairs.indexOf(pair)}
-            onSelect={setRivalIdx}
-          />
-
-          {!!car.versus_summary && (
-            <View style={styles.tipBox}>
-              <Text style={styles.tipText}>📊 {car.versus_summary}</Text>
-            </View>
-          )}
-
-          <View style={styles.vsRow}>
-            <ProsCons ours title={`自家 ${car.car_name}`} pros={pair.our_pros || []} cons={pair.our_cons || []} />
-            <View style={{ width: 8 }} />
-            <ProsCons title={`對手 ${pair.rival_car}`} pros={pair.rival_pros || []} cons={pair.rival_cons || []} />
-          </View>
-
-          {!!pair.pitch && (
-            <View style={styles.tipBox}>
-              <Text style={styles.tipText}>
-                <Text style={styles.tipLabel}>💬 怎麼比：</Text>「{pair.pitch}」
-              </Text>
-            </View>
-          )}
-          {!!pair.rebuttal && (
-            <View style={styles.tipBox}>
-              <Text style={styles.tipText}>
-                <Text style={styles.tipLabel}>🛡 客戶問到 {car.car_name} 的缺點：</Text>「{pair.rebuttal}」
-              </Text>
-            </View>
-          )}
-          <View style={styles.warnBox}>
-            <Text style={styles.warnText}>⚠ 對手車款的資料是 AI 整理的，價格、配備請業務再確認</Text>
-          </View>
-        </View>
-      </View>
-    </>
-  );
-}
-
 function DealSection({ data, customerId }) {
   const { lifecycle, probability, summary } = data;
   const hasProbability = probability.percentage !== null && probability.percentage !== undefined;
@@ -319,7 +214,7 @@ function DealSection({ data, customerId }) {
         )}
       </View>
 
-      <CompareSection cars={data.recommended} rivals={data.rivals} />
+      <CarCompare cars={data.recommended} rivals={data.rivals} />
 
       <Pressable
         style={styles.primaryBtn}
@@ -520,26 +415,6 @@ const styles = StyleSheet.create({
   recBadge: { fontSize: 11, fontWeight: '700', color: '#fff', backgroundColor: colors.primary, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   recReason: { fontSize: 13, color: colors.text, lineHeight: 19, marginTop: 4 },
   recNeeds: { fontSize: 12, color: colors.subText, marginTop: 4 },
-  stepText: { fontSize: 12, color: colors.subText, marginTop: 4 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 6, marginBottom: 4 },
-  chip: { borderWidth: 1, borderColor: colors.border, backgroundColor: '#fff', borderRadius: radius.pill, paddingHorizontal: 11, paddingVertical: 5, marginRight: 6, marginBottom: 6 },
-  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipOnDark: { backgroundColor: colors.text, borderColor: colors.text },
-  chipText: { fontSize: 12, color: colors.text },
-  chipTextOn: { color: '#fff', fontWeight: '700' },
-  vsRow: { flexDirection: 'row', marginTop: 8 },
-  carBox: { flex: 1, borderRadius: radius.sm, padding: 9 },
-  carOurs: { backgroundColor: colors.primaryLight },
-  carTheirs: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border },
-  carName: { fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 4 },
-  proTitle: { fontSize: 11, fontWeight: '700', color: colors.green, marginTop: 4 },
-  conTitle: { fontSize: 11, fontWeight: '700', color: colors.red, marginTop: 6 },
-  pcItem: { fontSize: 12, color: colors.text, lineHeight: 18 },
-  tipBox: { backgroundColor: '#fff', borderRadius: radius.sm, padding: 9, marginTop: 8 },
-  tipText: { fontSize: 12.5, color: colors.text, lineHeight: 19 },
-  tipLabel: { fontWeight: '700', color: colors.primary },
-  warnBox: { backgroundColor: colors.orangeLight, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6, marginTop: 8 },
-  warnText: { fontSize: 11.5, color: colors.orange },
   bullet: { fontSize: 14, color: colors.text, lineHeight: 22, paddingVertical: 2 },
   reason: { fontSize: 13, color: colors.subText, marginTop: 12 },
   next: { fontSize: 13, color: colors.text, marginTop: 6, marginBottom: 6 },

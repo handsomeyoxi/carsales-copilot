@@ -100,7 +100,7 @@ export default function RevisitScreen() {
             {/* 1. 客戶到店前即時調出記憶 */}
             <View style={styles.memoryBox}>
               <Text style={styles.memoryTitle}>
-                ✦ 你上次見他是 {customer && customer.lastContactDays != null ? customer.lastContactDays : '?'} 天前
+                ✦ 你上次見他是 {lastSeenText(customer)}
               </Text>
               {advice.timing && advice.timing.reason ? <Text style={styles.memoryText}>{advice.timing.reason}</Text> : null}
             </View>
@@ -211,3 +211,12 @@ const styles = StyleSheet.create({
   },
   avoidText: { fontSize: 12, color: colors.primary },
 });
+
+// 芷璇新增：0 天 →「今天」、1 天 →「昨天」，其他「N 天前」
+function lastSeenText(customer) {
+  const days = customer ? customer.lastContactDays : null;
+  if (days === null || days === undefined) return '？天前';
+  if (days === 0) return '今天';
+  if (days === 1) return '昨天';
+  return `${days} 天前`;
+}
