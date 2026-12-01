@@ -58,6 +58,7 @@ router.post('/:id/segments', upload.single('audio'), async (req, res) => {
       seq: Number(req.body.seq),
       startSec: req.body.startSec,
       durationSec: req.body.durationSec,
+      level: req.body.level, // 選填：前端量到的這段最大音量（0~1），太小就不送辨識
     });
     res.json(result);
   } catch (err) {

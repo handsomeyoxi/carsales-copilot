@@ -25,6 +25,22 @@ async function toTraditional(text) {
  */
 export async function transcribe(buffer, filename, { previousText = '', seq = 0, mockScript = null } = {}) {
   const provider = process.env.STT_PROVIDER || 'groq';
+  const result = await transcribeRaw(provider, buffer, filename, { previousText, seq, mockScript });
+  if (provider !== 'mock') result.text = dropEcho(result.text, previousText);
+  return result;
+}
+
+/**
+ * 安靜的段落，Whisper 常把提示詞裡「上一段的結尾」原封不動吐回來，這裡把那種回音拿掉
+ * 只拿掉「整段都跟上一段結尾一樣」的情況，避免誤刪客戶真的重講一次的話
+ */
+export function dropEcho(text, previousText) {
+  const t = (text ?? '').trim();
+  if (t.length >= 4 && previousText && previousText.slice(-80).includes(t)) return '';
+  return t;
+}
+
+async function transcribeRaw(provider, buffer, filename, { previousText, seq, mockScript }) {
 
   if (provider === 'mock') {
     return { text: transcribeMock(seq, mockScript), candidates: null };

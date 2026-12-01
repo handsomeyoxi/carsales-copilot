@@ -1,0 +1,63 @@
+// 沒人講話時的幻覺過濾（芷璇測試時發現：錄音後半段安靜，Whisper 會編句子、重複前面的話）
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanSegments } from '../src/stt/cloud.js';
+import { dropEcho } from '../src/stt/index.js';
+import { isSilent, createConversationService } from '../src/conversations.js';
+import { memoryDb, MemoryFieldValue } from '../src/memoryDb.js';
+
+test('cleanSegments：丟掉沒人聲、沒把握、一直重複、字幕類的片段', () => {
+  const text = cleanSegments([
+    { text: '預算大概 150 萬', no_speech_prob: 0.05, avg_logprob: -0.3, compression_ratio: 1.2 },
+    { text: '想看 SUV', no_speech_prob: 0.1, avg_logprob: -0.4, compression_ratio: 1.1 },
+    { text: '想看 SUV', no_speech_prob: 0.1, avg_logprob: -0.4, compression_ratio: 1.1 }, // 連續重複
+    { text: '謝謝大家收看', no_speech_prob: 0.3, avg_logprob: -0.5, compression_ratio: 1.0 }, // 字幕幻覺
+    { text: '請不吝點贊 訂閱 轉發', no_speech_prob: 0.2, avg_logprob: -0.5, compression_ratio: 1.0 },
+    { text: '他們家的車', no_speech_prob: 0.85, avg_logprob: -0.6, compression_ratio: 1.1 }, // 沒人聲
+    { text: '嗯嗯嗯嗯', no_speech_prob: 0.2, avg_logprob: -1.4, compression_ratio: 1.3 }, // 沒把握
+    { text: '好好好好好好好好好好好', no_speech_prob: 0.2, avg_logprob: -0.5, compression_ratio: 3.1 }, // 卡住
+  ]);
+  assert.equal(text, '預算大概 150 萬想看 SUV');
+});
+
+test('cleanSegments：門檻可以用環境變數調整', () => {
+  process.env.STT_NO_SPEECH_MAX = '0.9';
+  try {
+    assert.equal(cleanSegments([{ text: '他們家的車', no_speech_prob: 0.85, avg_logprob: -0.6 }]), '他們家的車');
+  } finally {
+    delete process.env.STT_NO_SPEECH_MAX;
+  }
+});
+
+test('dropEcho：整段只是上一段結尾的回音就拿掉，正常內容保留', () => {
+  assert.equal(dropEcho('預算大概 150 萬', '客戶說預算大概 150 萬'), '');
+  assert.equal(dropEcho('想看 SUV', '客戶說預算大概 150 萬'), '想看 SUV');
+  assert.equal(dropEcho('好', '好'), '好'); // 太短不判斷，避免誤刪
+});
+
+test('isSilent：音量太小才算安靜，沒傳音量照常辨識', () => {
+  assert.equal(isSilent(0.005), true);
+  assert.equal(isSilent('0.01'), true);
+  assert.equal(isSilent(0.3), false);
+  assert.equal(isSilent(undefined), false);
+  assert.equal(isSilent(''), false);
+});
+
+test('安靜的段落不送辨識；全部安靜時 finalize 回 400', async () => {
+  let called = 0;
+  const service = createConversationService({
+    db: memoryDb,
+    FieldValue: MemoryFieldValue,
+    bucket: () => null,
+    saveAudio: false,
+    transcribe: async () => { called++; return { text: '不該出現', candidates: null }; },
+    detectKeywords: () => [],
+    organizeTranscript: async () => { throw new Error('不該整理'); },
+  });
+  const { conversationId } = await service.create('u1', { customerId: 'c1' });
+  const r = await service.addSegment(conversationId, 'u1', { buffer: Buffer.from('x'), seq: 0, level: 0.001 });
+  assert.equal(r.silent, true);
+  assert.equal(r.text, '');
+  assert.equal(called, 0);
+  await assert.rejects(service.finalize(conversationId, 'u1', { totalSegments: 1 }), (e) => e.status === 400);
+});
