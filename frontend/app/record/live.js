@@ -35,7 +35,8 @@ export default function LiveRecordingScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  // 要不要真的錄音：網頁版有麥克風、已經存在的客戶、有連到後端
+  // 要不要真的錄音：網頁版有麥克風、有連到後端
+  // （新客戶在同意頁就會先建檔，所以這裡的 customerId 一定是真的客戶 id）
   const real = !!session && session.real !== false && canRecord() && dataSource === 'api' && session.customerId !== 'new';
 
   // 一進來就開始真的錄音（縮小再回來不會重開：已經有 conversationId 或正在開）

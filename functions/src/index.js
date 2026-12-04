@@ -159,6 +159,12 @@ function carForClient({ car_id, brand, name, type, priceFrom, features, usage, i
   };
 }
 
+// 前端「新客戶先錄音」時用的暫時名字（或 AI 回傳「客戶」「未提及」這種不是名字的內容）
+function isPlaceholderName(name) {
+  const n = String(name || "").trim();
+  return !n || /^新客戶/.test(n) || /^(客戶|顧客|未知|不明|未提及|無)$/.test(n);
+}
+
 // 由 AI 判斷的生命週期換算客戶狀態；「流失」或判斷不出來時回傳 null（維持原狀態）
 function statusFromStage(stage) {
   if (stage === "初次接觸") return "new";
@@ -311,6 +317,13 @@ exports.analyzeConversation = functions.runWith({ timeoutSeconds: 300 }).https.o
       customerUpdate.salespersonId = salespersonId;
     }
     if (result.lifecycle_stage.stage) customerUpdate.lifecycleStage = result.lifecycle_stage.stage;
+
+    // 新客戶先錄音再建檔：前端先用「新客戶 12/04 14:30」這種暫時的名字建檔，AI 從對話聽到姓名就換掉
+    const heardName = result.summary && result.summary.customer_name;
+    const currentName = customerHistory && customerHistory.name;
+    if (heardName && isPlaceholderName(currentName) && !isPlaceholderName(heardName)) {
+      customerUpdate.name = heardName.trim().slice(0, 30);
+    }
     if (result.close_probability.percentage !== null) {
       customerUpdate.closeProbability = result.close_probability.percentage;
     }
