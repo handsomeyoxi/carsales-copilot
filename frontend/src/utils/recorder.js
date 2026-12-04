@@ -6,6 +6,9 @@
 // - 暫停用 pause()／resume()，30 秒的計時也跟著暫停
 // - 按結束：停掉最後一段 → 等所有段都上傳完（失敗的會重試）→ 才交給分析頁呼叫 finalize
 //
+// - 芷璇加：麥克風一打開就開始錄（不等後端建好對話紀錄），開頭講的話才不會被切掉；上傳時再等 conversationId
+// - 芷璇加：量每一段的最大音量（level，0~1）一起上傳，太安靜的段落後端不送辨識，避免 Whisper 在沒人講話時亂編句子
+//
 // 錄音器放在這個檔案（不是錄音頁裡），所以錄音頁按「縮小」離開，錄音也不會停
 // 手機 App（Expo Go）沒有 MediaRecorder：canRecord() 會是 false，錄音頁會改用模擬逐字稿
 import * as api from '../api';
@@ -44,10 +47,59 @@ function pickFormat() {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// 量音量：用 Web Audio 每 100 毫秒看一次波形的最大值（0~1）
+// 瀏覽器不支援或開不起來時回傳 null（就不送 level，後端照常辨識）
+function createLevelMeter(stream) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    let active = true; // 暫停時不量
+    const timer = setInterval(() => {
+      if (!active) return;
+      analyser.getFloatTimeDomainData(data);
+      for (let i = 0; i < data.length; i++) {
+        const v = Math.abs(data[i]);
+        if (v > peak) peak = v;
+      }
+    }, 100);
+    return {
+      // 拿這一段的最大音量，並重新開始量下一段
+      take() {
+        const p = Math.min(1, peak);
+        peak = 0;
+        return Math.round(p * 1000) / 1000;
+      },
+      setActive(v) {
+        active = v;
+      },
+      close() {
+        clearInterval(timer);
+        try {
+          source.disconnect();
+          ctx.close();
+        } catch {
+          // 已經關了
+        }
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 // 開始錄音：會先跳出「允許使用麥克風」
+// onReady()：麥克風真的開始錄了（錄音頁這時才顯示「錄音中」、開始計時）
 // onSegment(seq, { text, keywords })：每段轉好文字時呼叫
 // onUploadError(seq, error)：某段上傳失敗（結束時會再重試）
-export async function startRecorder({ customerId, onSegment, onUploadError }) {
+export async function startRecorder({ customerId, onReady, onSegment, onUploadError }) {
   if (current) return current;
 
   let stream;
@@ -60,14 +112,15 @@ export async function startRecorder({ customerId, onSegment, onUploadError }) {
     );
   }
 
-  let conversationId;
-  try {
-    ({ conversationId } = await api.startRecording(customerId));
-  } catch (e) {
-    stream.getTracks().forEach((t) => t.stop());
-    throw e;
-  }
+  // 後端建立對話紀錄和開始錄音同時進行：不用等連線，開頭的話才不會漏掉
+  let conversationId = null;
+  const idPromise = api.startRecording(customerId).then((r) => {
+    conversationId = r.conversationId;
+    return conversationId;
+  });
+  idPromise.catch(() => {}); // 失敗在下面處理
 
+  const meter = createLevelMeter(stream);
   const format = pickFormat();
   const mr = new MediaRecorder(stream, format.mimeType ? { mimeType: format.mimeType } : undefined);
   let chunks = [];
@@ -85,7 +138,8 @@ export async function startRecorder({ customerId, onSegment, onUploadError }) {
   async function upload(s) {
     for (let attempt = 0; ; attempt++) {
       try {
-        const result = await api.uploadSegment(conversationId, s);
+        const id = await idPromise;
+        const result = await api.uploadSegment(id, s);
         s.done = true;
         s.error = null;
         s.result = result;
@@ -111,6 +165,7 @@ export async function startRecorder({ customerId, onSegment, onUploadError }) {
       filename: `seg-${seq}.${format.ext}`,
       startSec: segStartSec,
       durationSec: segElapsed,
+      level: meter ? meter.take() : null, // 這一段的最大音量
       done: false,
     };
     seq += 1;
@@ -148,14 +203,18 @@ export async function startRecorder({ customerId, onSegment, onUploadError }) {
   }, 1000);
 
   mr.start();
+  if (onReady) onReady();
 
   function release() {
     clearInterval(timer);
+    if (meter) meter.close();
     stream.getTracks().forEach((t) => t.stop()); // 關掉麥克風（瀏覽器的紅點會消失）
   }
 
   current = {
-    conversationId,
+    get conversationId() {
+      return conversationId;
+    },
     get totalSec() {
       return totalSec;
     },
@@ -164,10 +223,12 @@ export async function startRecorder({ customerId, onSegment, onUploadError }) {
     },
     pause() {
       paused = true;
+      if (meter) meter.setActive(false);
       if (mr.state === 'recording') mr.pause();
     },
     resume() {
       paused = false;
+      if (meter) meter.setActive(true);
       if (mr.state === 'paused') mr.resume();
     },
     // 結束錄音：回傳 { conversationId, totalSegments, durationSec }
@@ -209,5 +270,17 @@ export async function startRecorder({ customerId, onSegment, onUploadError }) {
       release();
     },
   };
-  return current;
+
+  // 後端建立對話紀錄失敗：停掉麥克風，讓錄音頁顯示錯誤（可以改用模擬逐字稿）
+  // （current 先設好，等待中按「結束」也能用 clearRecorder 停掉麥克風）
+  const rec = current;
+  try {
+    await idPromise;
+  } catch (e) {
+    rec.cancel();
+    if (current === rec) current = null;
+    throw e;
+  }
+  if (current !== rec) throw new Error('這次錄音已經取消'); // 等待中按了結束
+  return rec;
 }

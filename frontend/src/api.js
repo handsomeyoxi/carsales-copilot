@@ -288,12 +288,14 @@ export async function startRecording(customerId) {
 
 // 2. 上傳一段音檔（30 秒左右）→ { seq, text, keywords }
 //    keywords 長這樣：[{ category: 'budget', value: '400萬' }, …]
-export async function uploadSegment(conversationId, { blob, filename, seq, startSec, durationSec }) {
+export async function uploadSegment(conversationId, { blob, filename, seq, startSec, durationSec, level }) {
   const form = new FormData();
   form.append('audio', blob, filename);
   form.append('seq', String(seq));
   form.append('startSec', String(startSec));
   form.append('durationSec', String(durationSec));
+  // 芷璇加：這段的最大音量（0~1），太小後端就不送辨識；量不到就不送
+  if (typeof level === 'number' && Number.isFinite(level)) form.append('level', String(level));
   return sttRequest(`/api/conversations/${conversationId}/segments`, { form });
 }
 
