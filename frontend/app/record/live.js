@@ -45,6 +45,8 @@ export default function LiveRecordingScreen() {
     updateSession({ starting: true, lines: [], keywords: [], uploaded: 0, recError: null });
     startRecorder({
       customerId: session.customerId,
+      // 芷璇加：麥克風真的開始錄了，才顯示「錄音中」，計時從這時候算
+      onReady: () => updateSession({ micReady: true, startedAt: Date.now(), pausedMs: 0, pausedAt: null }),
       // 每段轉好文字：加一則逐字稿、合併關鍵字（用函式更新，才不會蓋掉同時進來的其他段）
       onSegment: (seq, { text, keywords }) =>
         updateSession((prev) => {
@@ -78,7 +80,8 @@ export default function LiveRecordingScreen() {
   const customer = getCustomer(session.customerId);
   const paused = !!session.pausedAt;
   const pausedNow = paused ? now - session.pausedAt : 0;
-  const seconds = Math.max(0, Math.floor((now - session.startedAt - session.pausedMs - pausedNow) / 1000));
+  const seconds =
+    real && !session.micReady ? 0 : Math.max(0, Math.floor((now - session.startedAt - session.pausedMs - pausedNow) / 1000));
 
   function saveEdit() {
     updateSession({
@@ -116,7 +119,9 @@ export default function LiveRecordingScreen() {
   return (
     <View style={[styles.safe, { paddingTop: Math.max(insets.top, 24) + 12, paddingBottom: insets.bottom }]}>
       <View style={styles.topBar}>
-        <Text style={styles.live}>{paused ? '⏸ 已暫停' : '● 錄音中'} · 🔒 已授權</Text>
+        <Text style={styles.live}>
+          {real && !session.micReady ? '⏳ 麥克風準備中，請稍等再開口' : paused ? '⏸ 已暫停' : '● 錄音中'} · 🔒 已授權
+        </Text>
         <Pressable onPress={() => goBack()} hitSlop={10}>
           <Text style={styles.minimize}>⌄ 縮小</Text>
         </Pressable>
