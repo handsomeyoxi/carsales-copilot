@@ -266,8 +266,23 @@ export function CustomerProvider({ children }) {
       marks: 0,
     });
   }
+  // 新客戶（customerId === 'new'）：先用暫時的名字建檔，才能真的錄音、存對話；
+  // AI 分析時如果從對話聽到客戶姓名，後端會自動換成真正的名字
+  // 回傳實際使用的客戶 id
   function giveConsentAndStart(customerId, method) {
-    const customer = getCustomer(customerId);
+    let created = null;
+    if (customerId === 'new') {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      created = addCustomer({
+        name: `新客戶 ${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
+        source: '展間來訪',
+        note: '錄音建檔：AI 分析後會補上姓名與需求，請再確認',
+      });
+      customerId = created.id;
+    }
+    // 剛建檔的客戶還沒進到 customers 狀態裡，直接用 created
+    const customer = created || getCustomer(customerId);
     const record = {
       id: 'cs' + Date.now(),
       customerId,
@@ -286,6 +301,7 @@ export function CustomerProvider({ children }) {
       lines: transcript,
       marks: 0,
     });
+    return customerId;
   }
   // 芷璇改：patch 也可以傳函式 (prev) => ({ ... })，錄音一段一段加逐字稿時才不會蓋掉彼此
   function updateSession(patch) {
