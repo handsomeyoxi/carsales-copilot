@@ -7,7 +7,7 @@
 // - 按結束：停掉最後一段 → 等所有段都上傳完（失敗的會重試）→ 才交給分析頁呼叫 finalize
 //
 // - 芷璇加：麥克風一打開就開始錄（不等後端建好對話紀錄），開頭講的話才不會被切掉；上傳時再等 conversationId
-// - 芷璇加：量每一段的最大音量（level，0~1）一起上傳，太安靜的段落後端不送辨識，避免 Whisper 在沒人講話時亂編句子
+// - 芷璇加：判斷每一段有沒有人在講話（level，0~1，沒人講話送 0），後端就不送辨識，避免 Whisper 亂編句子（見下面 voiceStats）
 //
 // 錄音器放在這個檔案（不是錄音頁裡），所以錄音頁按「縮小」離開，錄音也不會停
 // 手機 App（Expo Go）沒有 MediaRecorder：canRecord() 會是 false，錄音頁會改用模擬逐字稿
@@ -47,7 +47,27 @@ function pickFormat() {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 量音量：用 Web Audio 每 100 毫秒看一次波形的最大值（0~1）
+// ---- 判斷這一段「有沒有人在講話」（芷璇改）----
+// 原本只看最大音量：開電風扇、冷氣時音量一直很大，安靜的段落也會被送去辨識，Whisper 就會亂編句子
+// 改成：
+// 1. 只量人聲的頻率（300～3400Hz 帶通濾波），風扇、冷氣的低頻嗡嗡聲影響變小
+// 2. 每 0.1 秒算一次音量（RMS），用「最安靜的那 10%」當作背景噪音
+// 3. 比背景大 3 倍以上（約 +10 分貝）才算有人在講話；一段裡講話的時間不到 5%（30 秒裡不到 1.5 秒）就當成沒人講話
+//    → 上傳時 level 送 0，後端就不會送去辨識
+export const VOICE_RATIO = 3; // 比背景大幾倍算人聲
+export const MIN_SPEECH_SHARE = 0.05; // 一段裡至少要有多少比例在講話
+const MIN_VOICE_RMS = 0.004; // 背景很安靜時，太小的聲音也不算
+
+// 純計算（方便測試）：rms 是這一段每 0.1 秒的音量，history 是最近 30 秒的音量（估背景噪音用）
+export function voiceStats(rms, history = rms) {
+  if (!rms.length) return { floor: 0, share: 0, speaking: false };
+  const sorted = [...history].sort((x, y) => x - y);
+  const floor = sorted[Math.floor(sorted.length * 0.1)] || 0;
+  const threshold = Math.max(floor * VOICE_RATIO, MIN_VOICE_RMS);
+  const share = rms.filter((v) => v > threshold).length / rms.length;
+  return { floor, share, speaking: share >= MIN_SPEECH_SHARE };
+}
+
 // 瀏覽器不支援或開不起來時回傳 null（就不送 level，後端照常辨識）
 function createLevelMeter(stream) {
   try {
@@ -56,26 +76,48 @@ function createLevelMeter(stream) {
     const ctx = new AudioCtx();
     if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
     const source = ctx.createMediaStreamSource(stream);
+    // 人聲頻率的帶通濾波（中心 1000Hz，大約涵蓋 300～3400Hz）
+    let input = source;
+    if (ctx.createBiquadFilter) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1000;
+      filter.Q.value = 0.5;
+      source.connect(filter);
+      input = filter;
+    }
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    source.connect(analyser);
+    input.connect(analyser);
     const data = new Float32Array(analyser.fftSize);
     let peak = 0;
+    let segRms = []; // 這一段每 0.1 秒的音量
+    let history = []; // 最近 30 秒的音量
     let active = true; // 暫停時不量
     const timer = setInterval(() => {
       if (!active) return;
       analyser.getFloatTimeDomainData(data);
+      let sum = 0;
       for (let i = 0; i < data.length; i++) {
         const v = Math.abs(data[i]);
         if (v > peak) peak = v;
+        sum += data[i] * data[i];
       }
+      const rms = Math.sqrt(sum / data.length);
+      segRms.push(rms);
+      history.push(rms);
+      if (history.length > 300) history = history.slice(-300);
     }, 100);
     return {
-      // 拿這一段的最大音量，並重新開始量下一段
+      // 拿這一段的 level，並重新開始量下一段
+      // 有人講話 → 最大音量（0~1）；沒人講話 → 0（後端會略過這段）
       take() {
-        const p = Math.min(1, peak);
+        const { speaking, share, floor } = voiceStats(segRms, history);
+        const level = speaking ? Math.max(0.03, Math.round(Math.min(1, peak) * 1000) / 1000) : 0;
+        const info = { level, speechShare: Math.round(share * 100) / 100, noise: Math.round(floor * 10000) / 10000 };
         peak = 0;
-        return Math.round(p * 1000) / 1000;
+        segRms = [];
+        return info;
       },
       setActive(v) {
         active = v;
@@ -104,7 +146,10 @@ export async function startRecorder({ customerId, onReady, onSegment, onUploadEr
 
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // 芷璇改：打開瀏覽器內建的降噪、回音消除、自動音量（壓低風扇、冷氣等背景聲）
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
+    });
   } catch (e) {
     const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
     throw new Error(
@@ -165,7 +210,7 @@ export async function startRecorder({ customerId, onReady, onSegment, onUploadEr
       filename: `seg-${seq}.${format.ext}`,
       startSec: segStartSec,
       durationSec: segElapsed,
-      level: meter ? meter.take() : null, // 這一段的最大音量
+      ...(meter ? meter.take() : { level: null }), // level：有人講話是最大音量、沒人講話是 0；speechShare、noise 給後端記錄用
       done: false,
     };
     seq += 1;

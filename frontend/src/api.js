@@ -288,7 +288,7 @@ export async function startRecording(customerId) {
 
 // 2. 上傳一段音檔（30 秒左右）→ { seq, text, keywords }
 //    keywords 長這樣：[{ category: 'budget', value: '400萬' }, …]
-export async function uploadSegment(conversationId, { blob, filename, seq, startSec, durationSec, level }) {
+export async function uploadSegment(conversationId, { blob, filename, seq, startSec, durationSec, level, speechShare, noise }) {
   const form = new FormData();
   form.append('audio', blob, filename);
   form.append('seq', String(seq));
@@ -296,6 +296,9 @@ export async function uploadSegment(conversationId, { blob, filename, seq, start
   form.append('durationSec', String(durationSec));
   // 芷璇加：這段的最大音量（0~1），太小後端就不送辨識；量不到就不送
   if (typeof level === 'number' && Number.isFinite(level)) form.append('level', String(level));
+  // 芷璇加：這段有多少比例在講話、背景噪音多大（後端可以印 log 調整門檻用）
+  if (typeof speechShare === 'number') form.append('speechShare', String(speechShare));
+  if (typeof noise === 'number') form.append('noise', String(noise));
   return sttRequest(`/api/conversations/${conversationId}/segments`, { form });
 }
 
