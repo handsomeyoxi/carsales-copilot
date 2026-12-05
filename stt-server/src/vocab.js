@@ -32,6 +32,26 @@ export const STT_HINT =
   '品牌車款：BMW X5、Benz GLC、Volvo XC60、Toyota RAV4、Lexus、Tesla Model Y。' +
   '配備：ADAS、CarPlay、360環景、電動尾門。試乘、交車、頭期款、月付、預產期。';
 
+// Whisper 在安靜或聽不清楚時，常把提示詞（STT_HINT）原封不動吐回來，例如「品牌車款：BMW X5、Benz GLC…」
+// 判斷一句話是不是提示詞的回聲：出現提示詞裡的標題字，或一句話塞了 4 個以上提示詞裡的專有名詞
+const HINT_LABELS = ['汽車展間業務與客戶的對話', '國語台語英文夾雜', '品牌車款：', '品牌車款:', '配備：', '配備:'];
+const HINT_TERMS = STT_HINT.replace(/^[^。]*。/, '') // 去掉第一句說明
+  .split(/[：:、。]/)
+  .map((t) => t.trim())
+  .filter((t) => t && !/^(品牌車款|配備)$/.test(t));
+export function isHintEcho(sentence) {
+  const s = String(sentence || '');
+  if (!s.trim()) return false;
+  if (HINT_LABELS.some((l) => s.includes(l))) return true;
+  const hits = HINT_TERMS.filter((t) => s.toLowerCase().includes(t.toLowerCase())).length;
+  return hits >= 4;
+}
+// 整段文字裡拿掉提示詞回聲的句子，其他句子保留
+export function dropHintEcho(text) {
+  const parts = String(text || '').match(/[^。！？!?\n]+[。！？!?]?/g) || [];
+  return parts.filter((p) => !isHintEcho(p)).join('').trim();
+}
+
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 前後不能接英數字，避免「iX」吃到「Mix」、「X1」吃到「iX1」的一半
 const listRegex = (list) =>
