@@ -1,4 +1,5 @@
 import { getProvider, callProvider } from '../providers.js';
+import { isHintEcho, dropHintEcho } from '../vocab.js';
 
 /**
  * 用雲端 Whisper 類模型轉寫一段音檔（groq 免費 / openai 付費）
@@ -24,7 +25,7 @@ export async function transcribeCloud(providerName, buffer, filename, prompt) {
     response_format: verbose ? 'verbose_json' : 'json',
     temperature: 0,
   }));
-  return verbose && Array.isArray(res.segments) ? cleanSegments(res.segments) : (res.text ?? '');
+  return verbose && Array.isArray(res.segments) ? cleanSegments(res.segments) : dropHintEcho(res.text ?? '');
 }
 
 // Whisper 在沒人講話時常「編」出影片字幕常見的句子
@@ -35,10 +36,11 @@ const HALLUCINATIONS = [
 
 /**
  * 去掉沒人講話時的幻覺與重複（芷璇測試時發現：錄音後半段安靜時，Whisper 會編句子、重複前面的話）
- * - no_speech_prob 高：模型自己也覺得這段沒有人聲
- * - avg_logprob 很低：模型很沒把握
+ * - 「沒人聲機率高」而且「模型很沒把握」兩個條件同時成立才丟（跟 Whisper 官方的判斷方式一樣）
+ *   第 5 版只要符合其中一個就丟，結果講話小聲時「我叫陳怡君」也被丟掉了
  * - compression_ratio 很高：同一句一直重複（Whisper 典型的「卡住」）
- * - 字幕類的固定幻覺句、和上一小段一模一樣的句子
+ * - 字幕類的固定幻覺句、提示詞（STT_HINT）的回聲、和上一小段一模一樣的句子
+ * 安靜的段落主要由前端量音量（level）擋掉，這裡是第二道防線
  * 門檻可用環境變數調整
  */
 export function cleanSegments(segments) {
@@ -50,8 +52,10 @@ export function cleanSegments(segments) {
   for (const s of segments) {
     const text = (s.text ?? '').trim();
     if (!text) continue;
-    if (typeof s.no_speech_prob === 'number' && s.no_speech_prob > noSpeechMax) continue;
-    if (typeof s.avg_logprob === 'number' && s.avg_logprob < logprobMin) continue;
+    const noSpeech = typeof s.no_speech_prob === 'number' && s.no_speech_prob > noSpeechMax;
+    const unsure = typeof s.avg_logprob === 'number' && s.avg_logprob < logprobMin;
+    if (noSpeech && unsure) continue;
+    if (isHintEcho(text)) continue;
     if (typeof s.compression_ratio === 'number' && s.compression_ratio > compressionMax) continue;
     if (HALLUCINATIONS.some((re) => re.test(text))) continue;
     if (kept.length && kept[kept.length - 1] === text) continue;
