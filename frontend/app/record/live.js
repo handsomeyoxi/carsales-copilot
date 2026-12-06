@@ -13,6 +13,21 @@ import { canRecord, clearRecorder, getRecorder, SEGMENT_SEC, startRecorder } fro
 import { colors, radius } from '../../src/theme';
 import { goBack } from '../../src/utils/navigation';
 
+// 測試語音活動偵測（VAD）用：frontend/.env 設 EXPO_PUBLIC_DEBUG_VAD=true，錄音畫面會顯示每段判斷「有人講話」的時間
+const DEBUG_VAD = process.env.EXPO_PUBLIC_DEBUG_VAD === 'true';
+function vadText(seg) {
+  if (!seg) return '';
+  const start = Number(seg.startSec) || 0;
+  const fmt = (t) => {
+    const sec = Math.round(start + t);
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  };
+  if (seg.unmeasured) return `🔎 第 ${seg.seq + 1} 段　量不到音量（瀏覽器沒有提供），照常送辨識`;
+  const ranges = seg.speechRanges || [];
+  const where = ranges.length ? ranges.map(([a, b]) => `${fmt(a)}～${fmt(b)}`).join('、') : '沒人講話（不送辨識）';
+  return `🔎 第 ${seg.seq + 1} 段　有人講話：${where}　講話比例 ${Math.round((seg.speechShare || 0) * 100)}%　（最大音量 ${seg.maxRms}、背景 ${seg.noise}）`;
+}
+
 const LOW_CONFIDENCE = 0.8;
 const DARK = '#1E1B3A';
 
@@ -48,9 +63,14 @@ export default function LiveRecordingScreen() {
       // 芷璇加：麥克風真的開始錄了，才顯示「錄音中」，計時從這時候算
       onReady: () => updateSession({ micReady: true, startedAt: Date.now(), pausedMs: 0, pausedAt: null }),
       // 每段轉好文字：加一則逐字稿、合併關鍵字（用函式更新，才不會蓋掉同時進來的其他段）
-      onSegment: (seq, { text, keywords }) =>
+      onSegment: (seq, { text, keywords }, seg) =>
         updateSession((prev) => {
-          const lines = text ? [...prev.lines, { id: `seg-${seq}`, seq, speaker: 'unknown', text, confidence: 1 }] : prev.lines;
+          // 測試用（.env 設 EXPO_PUBLIC_DEBUG_VAD=true）：每段都顯示「判斷有人講話的時間」，安靜的段落也顯示
+          const debug = DEBUG_VAD ? vadText(seg) : '';
+          const shown = text || debug;
+          const lines = shown
+            ? [...prev.lines, { id: `seg-${seq}`, seq, speaker: 'unknown', text: text || '（這段沒有辨識出文字）', confidence: 1, debug }]
+            : prev.lines;
           const seen = new Set((prev.keywords || []).map((k) => `${k.category}|${k.value}`));
           const added = (keywords || []).filter((k) => k && k.value && !seen.has(`${k.category}|${k.value}`));
           return {
@@ -192,6 +212,7 @@ export default function LiveRecordingScreen() {
               </Text>
               {low && <Text style={styles.lowHint}>⚠️ 辨識信心 {Math.round(line.confidence * 100)}% · 點我修正</Text>}
               {line.corrected && <Text style={styles.fixedHint}>✎ 已人工修正</Text>}
+              {!!line.debug && <Text style={styles.fixedHint}>{line.debug}</Text>}
             </Pressable>
           );
         })}

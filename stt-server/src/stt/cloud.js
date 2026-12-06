@@ -8,7 +8,7 @@ import { isHintEcho, dropHintEcho } from '../vocab.js';
  * @param {string} filename     原始檔名（依副檔名判斷格式）
  * @param {string} prompt       提示詞：領域詞彙 + 上一段的結尾文字
  */
-export async function transcribeCloud(providerName, buffer, filename, prompt) {
+export async function transcribeCloud(providerName, buffer, filename, prompt, { speechRanges = null } = {}) {
   const { client, sttModel } = await getProvider(providerName);
   if (!sttModel) throw new Error(`${providerName} 不提供語音轉文字`);
   const { toFile } = await import('openai');
@@ -25,7 +25,7 @@ export async function transcribeCloud(providerName, buffer, filename, prompt) {
     response_format: verbose ? 'verbose_json' : 'json',
     temperature: 0,
   }));
-  return verbose && Array.isArray(res.segments) ? cleanSegments(res.segments) : dropHintEcho(res.text ?? '');
+  return verbose && Array.isArray(res.segments) ? cleanSegments(res.segments, { speechRanges }) : dropHintEcho(res.text ?? '');
 }
 
 // Whisper 在沒人講話時常「編」出影片字幕常見的句子
@@ -45,7 +45,7 @@ const HALLUCINATIONS = [
  * 安靜的段落主要由前端量音量（level）擋掉，這裡是第二道防線
  * 門檻可用環境變數調整
  */
-export function cleanSegments(segments) {
+export function cleanSegments(segments, { speechRanges = null } = {}) {
   const noSpeechMax = Number(process.env.STT_NO_SPEECH_MAX ?? 0.6);
   const logprobMin = Number(process.env.STT_LOGPROB_MIN ?? -1);
   const compressionMax = Number(process.env.STT_COMPRESSION_MAX ?? 2.4);
@@ -58,6 +58,8 @@ export function cleanSegments(segments) {
     const noSpeech = typeof s.no_speech_prob === 'number' && s.no_speech_prob > noSpeechMax;
     const unsure = typeof s.avg_logprob === 'number' && s.avg_logprob < logprobMin;
     if (noSpeech && unsure) continue;
+    // 芷璇加（VAD）：這句的時間落在前端判斷「沒人講話」的地方 → Whisper 在安靜時亂猜的，丟掉
+    if (speechRanges && !inSpeech(s, speechRanges)) continue;
     if (isHintEcho(text)) continue;
     if (typeof s.compression_ratio === 'number' && s.compression_ratio > compressionMax) continue;
     if (HALLUCINATIONS.some((re) => re.test(text))) continue;
@@ -68,6 +70,20 @@ export function cleanSegments(segments) {
     kept.push(once);
   }
   return kept.join('');
+}
+
+/**
+ * 芷璇加（語音活動偵測 VAD）：Whisper 的一小句（start～end 秒）有沒有落在「有人講話」的時間裡
+ * Whisper 給的時間不太準，所以放寬：跟講話範圍重疊 0.3 秒以上，或重疊超過這句長度的 30%，就算有
+ * 沒有 start／end 的（舊模型）一律保留
+ */
+export function inSpeech(seg, ranges) {
+  const start = Number(seg.start);
+  const end = Number(seg.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return true;
+  let overlap = 0;
+  for (const [a, b] of ranges) overlap += Math.max(0, Math.min(end, b) - Math.max(start, a));
+  return overlap >= 0.3 || overlap >= (end - start) * 0.3;
 }
 
 // 比對重複時忽略標點與空白：「想看 SUV。」和「想看SUV」算同一句

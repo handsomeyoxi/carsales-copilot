@@ -288,7 +288,7 @@ export async function startRecording(customerId) {
 
 // 2. 上傳一段音檔（30 秒左右）→ { seq, text, keywords }
 //    keywords 長這樣：[{ category: 'budget', value: '400萬' }, …]
-export async function uploadSegment(conversationId, { blob, filename, seq, startSec, durationSec, level, speechShare, noise }) {
+export async function uploadSegment(conversationId, { blob, filename, seq, startSec, durationSec, level, speechShare, noise, speechRanges }) {
   const form = new FormData();
   form.append('audio', blob, filename);
   form.append('seq', String(seq));
@@ -299,6 +299,8 @@ export async function uploadSegment(conversationId, { blob, filename, seq, start
   // 芷璇加：這段有多少比例在講話、背景噪音多大（後端可以印 log 調整門檻用）
   if (typeof speechShare === 'number') form.append('speechShare', String(speechShare));
   if (typeof noise === 'number') form.append('noise', String(noise));
+  // 芷璇加（VAD）：這段裡有人講話的時間範圍，後端會丟掉 Whisper 在範圍外寫出的句子
+  if (Array.isArray(speechRanges)) form.append('speechRanges', JSON.stringify(speechRanges));
   return sttRequest(`/api/conversations/${conversationId}/segments`, { form });
 }
 

@@ -32,6 +32,25 @@ export function isSilent(level) {
   return Number.isFinite(n) && n < SILENCE_LEVEL;
 }
 
+// 芷璇加（VAD）：前端送來的「有人講話的時間範圍」→ [[開始秒, 結束秒], ...]；沒傳或格式不對 → null（照舊辨識）
+export function parseSpeechRanges(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let v = raw;
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(v)) return null;
+  const ranges = v
+    .filter((r) => Array.isArray(r) && r.length === 2)
+    .map(([a, b]) => [Number(a), Number(b)])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a);
+  return ranges.length === v.length ? ranges : null;
+}
+
 // 沒傳或不是數字 → null（Firestore 不能存 undefined）
 function toNum(v) {
   if (v === undefined || v === null || v === '') return null;
@@ -86,7 +105,7 @@ export function createConversationService(deps) {
   }
 
   // 2. 一段音檔 → 轉寫 → 存檔 → 回傳文字與即時關鍵字
-  async function addSegment(id, uid, { buffer, filename, mimetype, seq, startSec, durationSec, level, speechShare, noise }) {
+  async function addSegment(id, uid, { buffer, filename, mimetype, seq, startSec, durationSec, level, speechShare, noise, speechRanges }) {
     const { ref, data } = await load(id, uid);
     if (!buffer) throw new HttpError(400, '缺少音檔');
     if (!Number.isInteger(seq) || seq < 0) throw new HttpError(400, 'seq 錯誤');
@@ -96,6 +115,7 @@ export function createConversationService(deps) {
       level: toNum(level),
       speechShare: toNum(speechShare),
       noise: toNum(noise),
+      speechRanges: parseSpeechRanges(speechRanges),
     };
 
     // 前端量到這段幾乎沒聲音（level：0~1 的最大音量）→ 不送辨識，避免 Whisper 在安靜時編句子
@@ -119,6 +139,7 @@ export function createConversationService(deps) {
       previousText,
       seq,
       mockScript: data.mockScript ?? null,
+      speechRanges: voice.speechRanges,
     });
     const keywords = detectKeywords(text);
 

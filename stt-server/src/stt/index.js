@@ -23,9 +23,9 @@ async function toTraditional(text) {
  *
  * 回傳 { text, candidates }，candidates 只有 hybrid 模式才有
  */
-export async function transcribe(buffer, filename, { previousText = '', seq = 0, mockScript = null } = {}) {
+export async function transcribe(buffer, filename, { previousText = '', seq = 0, mockScript = null, speechRanges = null } = {}) {
   const provider = process.env.STT_PROVIDER || 'groq';
-  const result = await transcribeRaw(provider, buffer, filename, { previousText, seq, mockScript });
+  const result = await transcribeRaw(provider, buffer, filename, { previousText, seq, mockScript, speechRanges });
   if (provider !== 'mock') result.text = dropEcho(result.text, previousText);
   return result;
 }
@@ -40,7 +40,7 @@ export function dropEcho(text, previousText) {
   return t;
 }
 
-async function transcribeRaw(provider, buffer, filename, { previousText, seq, mockScript }) {
+async function transcribeRaw(provider, buffer, filename, { previousText, seq, mockScript, speechRanges }) {
 
   if (provider === 'mock') {
     return { text: transcribeMock(seq, mockScript), candidates: null };
@@ -56,7 +56,7 @@ async function transcribeRaw(provider, buffer, filename, { previousText, seq, mo
   if (provider === 'hybrid') {
     const cloudName = process.env.HYBRID_CLOUD || 'groq';
     const [a, b] = await Promise.allSettled([
-      transcribeCloud(cloudName, buffer, filename, prompt),
+      transcribeCloud(cloudName, buffer, filename, prompt, { speechRanges }),
       transcribeBreeze(buffer, filename, prompt),
     ]);
     // 金鑰錯誤要讓使用者知道，不能被「另一個引擎成功」蓋掉
@@ -68,5 +68,5 @@ async function transcribeRaw(provider, buffer, filename, { previousText, seq, mo
     return { text: cloud || breeze, candidates: { cloud, breeze } };
   }
 
-  return { text: await toTraditional(await transcribeCloud(provider, buffer, filename, prompt)), candidates: null };
+  return { text: await toTraditional(await transcribeCloud(provider, buffer, filename, prompt, { speechRanges })), candidates: null };
 }
