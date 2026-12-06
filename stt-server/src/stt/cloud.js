@@ -32,6 +32,7 @@ export async function transcribeCloud(providerName, buffer, filename, prompt, { 
 const HALLUCINATIONS = [
   /字幕/, /訂閱/, /点赞|點贊|按讚/, /打賞|打赏/, /轉發|转发/, /明鏡|明镜/, /點點欄目|点点栏目/,
   /謝謝(大家)?(收看|觀看|觀賞)/, /谢谢(大家)?(收看|观看|观赏)/, /Amara/i, /請不吝|请不吝/,
+  /本集(完|結束|结束)/, /下集(預告|预告)/, /感謝(您的)?(收看|觀看)/, /感谢(您的)?(收看|观看)/,
 ];
 
 /**

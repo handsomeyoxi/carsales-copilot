@@ -51,6 +51,11 @@ export function parseSpeechRanges(raw) {
   return ranges.length === v.length ? ranges : null;
 }
 
+// [[3.2, 8.5]] → [{ start: 3.2, end: 8.5 }]（Firestore 不支援巢狀陣列）
+export function rangesForStore(ranges) {
+  return Array.isArray(ranges) ? ranges.map(([start, end]) => ({ start, end })) : null;
+}
+
 // 沒傳或不是數字 → null（Firestore 不能存 undefined）
 function toNum(v) {
   if (v === undefined || v === null || v === '') return null;
@@ -111,11 +116,13 @@ export function createConversationService(deps) {
     if (!Number.isInteger(seq) || seq < 0) throw new HttpError(400, 'seq 錯誤');
 
     // 前端量到的聲音數字，存進段落、也印在 log（Cloud Run 記錄可以看），方便調整門檻
+    const ranges = parseSpeechRanges(speechRanges);
     const voice = {
       level: toNum(level),
       speechShare: toNum(speechShare),
       noise: toNum(noise),
-      speechRanges: parseSpeechRanges(speechRanges),
+      // Firestore 不能存「陣列裡的陣列」（[[3.2, 8.5]] 會直接報錯，整段存不進去），所以存成 [{ start, end }]
+      speechRanges: rangesForStore(ranges),
     };
 
     // 前端量到這段幾乎沒聲音（level：0~1 的最大音量）→ 不送辨識，避免 Whisper 在安靜時編句子
@@ -139,7 +146,7 @@ export function createConversationService(deps) {
       previousText,
       seq,
       mockScript: data.mockScript ?? null,
-      speechRanges: voice.speechRanges,
+      speechRanges: ranges,
     });
     const keywords = detectKeywords(text);
 

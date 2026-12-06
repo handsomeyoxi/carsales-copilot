@@ -96,3 +96,11 @@ test('collapseRepeat：正常口語不動', () => {
   assert.equal(collapseRepeat('預算 150 萬，預算 150 萬左右'), '預算 150 萬，預算 150 萬左右');
   assert.equal(collapseRepeat('我叫陳怡君。我叫陳怡君。'), '我叫陳怡君。');
 });
+
+test('字幕類幻覺：「本集完」這種無聲時常見的句子丟掉', () => {
+  const text = cleanSegments([
+    { text: '本集完', no_speech_prob: 0.3, avg_logprob: -0.5, compression_ratio: 1.0 },
+    { text: '想看 SUV', no_speech_prob: 0.1, avg_logprob: -0.3, compression_ratio: 1.0 },
+  ]);
+  assert.equal(text, '想看 SUV');
+});
