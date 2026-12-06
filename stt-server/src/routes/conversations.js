@@ -58,7 +58,9 @@ router.post('/:id/segments', upload.single('audio'), async (req, res) => {
       seq: Number(req.body.seq),
       startSec: req.body.startSec,
       durationSec: req.body.durationSec,
-      level: req.body.level, // 選填：前端量到的這段最大音量（0~1），太小就不送辨識
+      level: req.body.level, // 選填：前端量到的這段最大音量（0~1），沒人講話送 0，就不送辨識
+      speechShare: req.body.speechShare, // 選填：這段有多少比例在講話（0~1），只記錄
+      noise: req.body.noise, // 選填：背景噪音音量（0~1），只記錄
     });
     res.json(result);
   } catch (err) {

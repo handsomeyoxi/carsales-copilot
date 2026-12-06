@@ -32,6 +32,19 @@ export function isSilent(level) {
   return Number.isFinite(n) && n < SILENCE_LEVEL;
 }
 
+// 沒傳或不是數字 → null（Firestore 不能存 undefined）
+function toNum(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+// 一行 JSON，Cloud Run 的記錄裡可以直接搜尋 "stt-segment"；不印逐字稿內容，避免個資進 log
+function logSegment(conversationId, seq, voice, extra) {
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) return;
+  console.log(JSON.stringify({ msg: 'stt-segment', conversationId, seq, ...voice, ...extra }));
+}
+
 export class HttpError extends Error {
   constructor(status, message, extra = {}) {
     super(message);
@@ -73,16 +86,24 @@ export function createConversationService(deps) {
   }
 
   // 2. 一段音檔 → 轉寫 → 存檔 → 回傳文字與即時關鍵字
-  async function addSegment(id, uid, { buffer, filename, mimetype, seq, startSec, durationSec, level }) {
+  async function addSegment(id, uid, { buffer, filename, mimetype, seq, startSec, durationSec, level, speechShare, noise }) {
     const { ref, data } = await load(id, uid);
     if (!buffer) throw new HttpError(400, '缺少音檔');
     if (!Number.isInteger(seq) || seq < 0) throw new HttpError(400, 'seq 錯誤');
 
+    // 前端量到的聲音數字，存進段落、也印在 log（Cloud Run 記錄可以看），方便調整門檻
+    const voice = {
+      level: toNum(level),
+      speechShare: toNum(speechShare),
+      noise: toNum(noise),
+    };
+
     // 前端量到這段幾乎沒聲音（level：0~1 的最大音量）→ 不送辨識，避免 Whisper 在安靜時編句子
     // 段落還是要存（空白），finalize 才知道這段有收到
     if (isSilent(level)) {
+      logSegment(id, seq, voice, { silent: true, chars: 0 });
       await ref.collection('segments').doc(segId(seq)).set({
-        seq, text: '', candidates: null, keywords: [], silent: true,
+        seq, text: '', candidates: null, keywords: [], silent: true, voice,
         startSec: Number(startSec) || 0, durationSec: Number(durationSec) || 0, audioPath: null,
         createdAt: FieldValue.serverTimestamp(),
       });
@@ -113,11 +134,13 @@ export function createConversationService(deps) {
       text,
       candidates,
       keywords,
+      voice,
       startSec: Number(startSec) || 0,
       durationSec: Number(durationSec) || 0,
       audioPath,
       createdAt: FieldValue.serverTimestamp(),
     });
+    logSegment(id, seq, voice, { silent: false, chars: text.length });
 
     return { seq, text, keywords };
   }
