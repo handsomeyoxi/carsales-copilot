@@ -63,12 +63,34 @@ const MIN_VOICE_RMS = 0.0005;
 
 // 純計算（方便測試）：rms 是這一段每 0.1 秒的音量，history 是最近 30 秒的音量（估背景噪音用）
 export function voiceStats(rms, history = rms) {
-  if (!rms.length) return { floor: 0, share: 0, speaking: false };
+  if (!rms.length) return { floor: 0, share: 0, speaking: false, ranges: [] };
   const sorted = [...history].sort((x, y) => x - y);
   const floor = sorted[Math.floor(sorted.length * 0.1)] || 0;
   const threshold = Math.max(floor * VOICE_RATIO, MIN_VOICE_RMS);
-  const share = rms.filter((v) => v > threshold).length / rms.length;
-  return { floor, share, speaking: share >= MIN_SPEECH_SHARE };
+  const flags = rms.map((v) => v > threshold);
+  const share = flags.filter(Boolean).length / rms.length;
+  return { floor, share, speaking: share >= MIN_SPEECH_SHARE, ranges: speechRanges(flags) };
+}
+
+// 芷璇加（語音活動偵測 VAD）：每 0.1 秒的「有沒有人講話」→ 講話的時間範圍（秒，從這一段開頭算）
+// 例如 [[3.2, 8.5], [12, 20.3]]。後端會丟掉 Whisper 在這些範圍以外（沒人講話時）寫出的句子
+// - 前後各多留 0.5 秒（講話開頭、結尾比較小聲）
+// - 中間停頓不到 1 秒就接起來，當成同一段話
+const STEP = 0.1;
+const PAD = 0.5;
+const JOIN_GAP = 1;
+export function speechRanges(flags) {
+  const end = flags.length * STEP;
+  const ranges = [];
+  flags.forEach((on, i) => {
+    if (!on) return;
+    const a = Math.max(0, i * STEP - PAD);
+    const b = Math.min(end, (i + 1) * STEP + PAD);
+    const last = ranges[ranges.length - 1];
+    if (last && a - last[1] <= JOIN_GAP) last[1] = Math.max(last[1], b);
+    else ranges.push([a, b]);
+  });
+  return ranges.map(([a, b]) => [Math.round(a * 10) / 10, Math.round(b * 10) / 10]);
 }
 
 // 瀏覽器不支援或開不起來時回傳 null（就不送 level，後端照常辨識）
@@ -99,6 +121,8 @@ function createLevelMeter(stream) {
     let active = true; // 暫停時不量
     const timer = setInterval(() => {
       if (!active) return;
+      // 瀏覽器有時會讓音訊處理「暫停」（沒有點擊就建立時），量到的全是 0；一直試著叫醒它
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
       analyser.getFloatTimeDomainData(data);
       let sum = 0;
       for (let i = 0; i < data.length; i++) {
@@ -115,9 +139,23 @@ function createLevelMeter(stream) {
       // 拿這一段的 level，並重新開始量下一段
       // 有人講話 → 最大音量（0~1）；沒人講話 → 0（後端會略過這段）
       take() {
-        const { speaking, share, floor } = voiceStats(segRms, history);
+        // 量不到聲音（全部是 0：瀏覽器沒讓我們量，或麥克風被別的程式占用）→ 不知道有沒有人講話
+        // 這時候「不」判斷成沒人講話，什麼都不送，後端照常辨識（寧可多送，不要漏掉人講的話）
+        const measured = segRms.some((v) => v > 1e-6);
+        if (!measured) {
+          segRms = [];
+          peak = 0;
+          return { level: null, speechShare: null, noise: null, speechRanges: null, unmeasured: true };
+        }
+        const { speaking, share, floor, ranges } = voiceStats(segRms, history);
         const level = speaking ? Math.max(0.03, Math.round(Math.min(1, peak) * 1000) / 1000) : 0;
-        const info = { level, speechShare: Math.round(share * 100) / 100, noise: Math.round(floor * 10000) / 10000 };
+        const info = {
+          maxRms: Math.round(Math.max(...segRms) * 10000) / 10000, // 測試用：這段最大的人聲音量
+          level,
+          speechShare: Math.round(share * 100) / 100,
+          noise: Math.round(floor * 10000) / 10000,
+          speechRanges: speaking ? ranges : [],
+        };
         peak = 0;
         segRms = [];
         return info;
@@ -191,7 +229,7 @@ export async function startRecorder({ customerId, onReady, onSegment, onUploadEr
         s.done = true;
         s.error = null;
         s.result = result;
-        if (onSegment) onSegment(s.seq, result || {});
+        if (onSegment) onSegment(s.seq, result || {}, s);
         return;
       } catch (e) {
         if (attempt < UPLOAD_RETRY_WAIT_MS.length) {
