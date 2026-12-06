@@ -39,7 +39,9 @@ const HALLUCINATIONS = [
  * - 「沒人聲機率高」而且「模型很沒把握」兩個條件同時成立才丟（跟 Whisper 官方的判斷方式一樣）
  *   第 5 版只要符合其中一個就丟，結果講話小聲時「我叫陳怡君」也被丟掉了
  * - compression_ratio 很高：同一句一直重複（Whisper 典型的「卡住」）
- * - 字幕類的固定幻覺句、提示詞（STT_HINT）的回聲、和上一小段一模一樣的句子
+ * - 字幕類的固定幻覺句、提示詞（STT_HINT）的回聲
+ * - 重複：同一段裡已經出現過的句子（忽略標點）不再收；一句話自己重複好幾次只留一次
+ *   第 6 版開電風扇測試：Whisper 吐出「它的表面是一盒。它的表面是一盒…」，每句很短，compression_ratio 沒超過 2.4 所以沒擋到
  * 安靜的段落主要由前端量音量（level）擋掉，這裡是第二道防線
  * 門檻可用環境變數調整
  */
@@ -49,6 +51,7 @@ export function cleanSegments(segments) {
   const compressionMax = Number(process.env.STT_COMPRESSION_MAX ?? 2.4);
 
   const kept = [];
+  const seen = new Set();
   for (const s of segments) {
     const text = (s.text ?? '').trim();
     if (!text) continue;
@@ -58,8 +61,37 @@ export function cleanSegments(segments) {
     if (isHintEcho(text)) continue;
     if (typeof s.compression_ratio === 'number' && s.compression_ratio > compressionMax) continue;
     if (HALLUCINATIONS.some((re) => re.test(text))) continue;
-    if (kept.length && kept[kept.length - 1] === text) continue;
-    kept.push(text);
+    const once = collapseRepeat(text);
+    const key = normalize(once);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    kept.push(once);
   }
   return kept.join('');
+}
+
+// 比對重複時忽略標點與空白：「想看 SUV。」和「想看SUV」算同一句
+export function normalize(text) {
+  return String(text ?? '').replace(/[\s，。、！？!?,.；;：:…~～「」『』（）()"'-]/g, '').toLowerCase();
+}
+
+/**
+ * 一句話自己重複兩次以上（例如「它的表面是一盒。它的表面是一盒。」）只留第一次
+ * 重複的單位至少 3 個字，避免把「好好好」「對對對」這種正常口語也當成重複
+ */
+export function collapseRepeat(text) {
+  const t = String(text ?? '').trim();
+  const n = normalize(t);
+  const m = n.match(/^(.{3,}?)\1+$/u);
+  if (!m) return t;
+  // 從原文裡找到第一次重複結束的位置，保留原本的標點
+  let count = 0;
+  for (let i = 0; i < t.length; i++) {
+    if (normalize(t[i])) count++;
+    if (count === m[1].length) {
+      const rest = t.slice(i + 1).match(/^[\s，。、！？!?,.；;：:…~～]*/u)[0];
+      return t.slice(0, i + 1) + rest.trim();
+    }
+  }
+  return t;
 }
