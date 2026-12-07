@@ -122,6 +122,8 @@ export async function fetchDashboard(salespersonId = SALESPERSON_ID) {
     customers: data.customers.map(toCustomer),
     todos: data.todos.map(toTodo),
     followUps: data.followUps.map(toFollowUp),
+    // 芷璇加：錄音同意紀錄（含已撤回的），客戶姓名用 customers 對上
+    consents: (data.consents || []).map((c) => toConsent(c, data.customers)),
   };
 }
 
@@ -343,4 +345,39 @@ export function textToUtterances(text) {
       const m = line.match(/^(業務|客戶|（未知）)：(.*)$/);
       return m ? { speaker: bySpeaker[m[1]] || 'unknown', text: m[2] } : { speaker: 'unknown', text: line };
     });
+}
+
+// ===== 芷璇新增：錄音同意紀錄（consents）=====
+// 後端：{ id, customerId, method, status, createdAt(ISO), revokedAt }
+// 畫面：{ id, customerId, customerName, time: '2026/12/07 14:18', method, status }
+function consentTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+export function toConsent(c, customers = []) {
+  const customer = customers.find((x) => x.id === c.customerId);
+  return {
+    id: c.id,
+    customerId: c.customerId,
+    customerName: customer ? customer.name : '',
+    time: consentTime(c.createdAt),
+    method: c.method || '',
+    status: c.status === 'revoked' ? 'revoked' : 'active',
+    revokedAt: c.revokedAt || null,
+  };
+}
+
+// 存一筆同意紀錄；id 由前端產生（重送不會重複新增）
+export async function saveConsent({ id, customerId, method }, salespersonId = SALESPERSON_ID) {
+  const { data } = await request('saveConsent', { body: { consentId: id, customerId, method, salespersonId } });
+  return data;
+}
+
+// 撤回同意（紀錄不會刪掉，只改成 revoked）
+export async function revokeConsent(consentId, salespersonId = SALESPERSON_ID) {
+  const { data } = await request('revokeConsent', { body: { consentId, salespersonId } });
+  return data;
 }
