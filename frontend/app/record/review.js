@@ -9,6 +9,7 @@ import * as api from '../../src/api';
 import { useCustomers } from '../../src/context/CustomerContext';
 import { colors, radius } from '../../src/theme';
 import { getRecorder } from '../../src/utils/recorder';
+import { guessName, isTempName } from '../../src/utils/guessName';
 
 // 點說話者標籤就輪流切換
 const SPEAKERS = [
@@ -69,6 +70,11 @@ export default function ReviewTranscriptScreen() {
   function confirm() {
     const rec = getRecorder();
     if (rec) rec.reviewedText = api.utterancesToText(lines);
+    // 芷璇加：直接按錄音、選「新客戶」（還是暫時名稱）→ 先到「建立客戶資料」，姓名從對話自動帶入
+    if (customer && isTempName(customer.name)) {
+      router.replace({ pathname: '/record/new-customer', params: { id, seconds, guessed: guessName(lines) } });
+      return;
+    }
     router.replace({ pathname: '/record/analyzing', params: { id, seconds, live: '1', reviewed: '1' } });
   }
 
