@@ -8,6 +8,7 @@ const { mergeTags, mergeStrings, hardNeedsToNeeds, needsToHardNeeds } = require(
 const { SINGLE_VALUE_CATEGORIES, TAG_TEXT_FIELDS, CATEGORIES_BY_GROUP } = require("./tagCategories");
 const { askGemini } = require("./ai");
 const { ensureBrandCatalog } = require("./catalog");
+const { statusFromStage, isReturningCustomer } = require("./stage");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -165,14 +166,6 @@ function isPlaceholderName(name) {
   return !n || /^新客戶/.test(n) || /^(客戶|顧客|未知|不明|未提及|無)$/.test(n);
 }
 
-// 由 AI 判斷的生命週期換算客戶狀態；「流失」或判斷不出來時回傳 null（維持原狀態）
-function statusFromStage(stage) {
-  if (stage === "初次接觸") return "new";
-  if (["需求確認", "報價中", "決策中"].includes(stage)) return "following";
-  if (stage === "成交") return "won";
-  return null;
-}
-
 // "2026-10-31" 加 n 天 → "2026-11-03"（純日期運算，不受時區影響）
 function addDays(dateString, days) {
   const date = new Date(`${dateString}T00:00:00Z`);
@@ -274,6 +267,14 @@ exports.analyzeConversation = functions.runWith({ timeoutSeconds: 300 }).https.o
     const brand = salesperson ? salesperson.brand || null : null;
     const carInventory = await getCarsForBrand(brand);
 
+    // 這位客戶之前是否來過：數「這次以外」已分析過的對話（重新分析同一段對話不算來過）
+    const currentConversationId = conversation.ref ? conversation.ref.id : null;
+    const pastConversations = await db.collection("conversations").where("customerId", "==", customerId).get();
+    const otherAnalyzedCount = pastConversations.docs.filter(
+      (d) => d.id !== currentConversationId && d.data().status === "analyzed"
+    ).length;
+    const returning = isReturningCustomer(customerHistory, otherAnalyzedCount);
+
     const today = toTaipeiDate(new Date());
     // 回傳的結果已補齊預設值，少欄位也不會讓後面的程式掛掉
     const result = await analyzeAfterConversation(conversationText, customerHistory, { today, brand, carInventory });
@@ -329,7 +330,7 @@ exports.analyzeConversation = functions.runWith({ timeoutSeconds: 300 }).https.o
     }
 
     // 客戶狀態：業務員手動改過（statusSource = manual）就不讓 AI 蓋掉
-    const derivedStatus = statusFromStage(result.lifecycle_stage.stage);
+    const derivedStatus = statusFromStage(result.lifecycle_stage.stage, { returning });
     const manuallySet = customerHistory && customerHistory.statusSource === "manual";
     if (derivedStatus && !manuallySet) {
       customerUpdate.status = derivedStatus;
