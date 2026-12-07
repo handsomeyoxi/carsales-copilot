@@ -466,7 +466,7 @@ exports.getDashboard = functions.runWith({ timeoutSeconds: 300 }).https.onReques
     const sevenDaysLater = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     // todos、followUps 用了 where＋orderBy，需要 firestore.indexes.json 裡的複合索引
-    const [customersSnap, todosSnap, followUpsSnap] = await Promise.all([
+    const [customersSnap, todosSnap, followUpsSnap, consentsSnap] = await Promise.all([
       db.collection("customers").where("salespersonId", "==", salespersonId).get(),
       db.collection("todos")
         .where("salespersonId", "==", salespersonId)
@@ -479,6 +479,8 @@ exports.getDashboard = functions.runWith({ timeoutSeconds: 300 }).https.onReques
         .where("followUpDate", "<=", sevenDaysLater)
         .orderBy("followUpDate", "asc")
         .get(),
+      // 錄音同意紀錄：只用一個 where，不用另外建複合索引，排序在下面程式裡做
+      db.collection("consents").where("salespersonId", "==", salespersonId).get(),
     ]);
 
     // 客戶在程式裡排序：用 orderBy 的話，還沒有 closeProbability 的新客戶會整個查不到
@@ -487,6 +489,10 @@ exports.getDashboard = functions.runWith({ timeoutSeconds: 300 }).https.onReques
       .sort((a, b) => (b.closeProbability ?? -1) - (a.closeProbability ?? -1));
     const todos = todosSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     const followUps = followUpsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    // 新的在前面；含已撤回的（隱私頁要顯示完整紀錄），前端判斷能不能錄音只看 status === "active"
+    const consents = consentsSnap.docs
+      .map((doc) => consentForClient(doc.id, doc.data()))
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
     // 芷璇加：登入後前端要知道業務員的姓名、品牌（沒填過資料就是 null，前端會帶去填資料頁）
     const salesperson = await getSalesperson(salespersonId);
     // 自家品牌車款（首頁幻燈片用）；品牌第一次使用時會產生車款目錄，可能要多等十幾秒
@@ -511,11 +517,131 @@ exports.getDashboard = functions.runWith({ timeoutSeconds: 300 }).https.onReques
         customers,
         todos,
         followUps,
+        consents,
       },
     });
   } catch (error) {
     console.error("getDashboard error:", error);
     return res.status(500).json({ error: "Dashboard 資料載入失敗" });
+  }
+});
+
+
+// ===== 錄音同意紀錄 consents/{consentId} =====
+// 海報、簡介寫的「錄音前取得同意並留存紀錄、可隨時撤回」：同意紀錄存在 Firestore，重新整理或重新登入都還在
+// 欄位：{ customerId, salespersonId, method, status: "active" | "revoked", createdAt, revokedAt }
+// 撤回只改 status、記 revokedAt，不刪紀錄（才留得下「什麼時候同意、什麼時候撤回」）
+const CONSENT_METHOD_MAX = 50;
+
+// 客戶一定要存在、而且是這位業務員的（authorize 對不存在的客戶會放行，這裡要再擋一次）
+async function checkCustomerOwned(customerId, salespersonId) {
+  const snap = await db.collection("customers").doc(customerId).get();
+  if (!snap.exists) throw new AuthError(404, "找不到這位客戶，請先建立客戶資料再記錄同意");
+  if (!SKIP_AUTH && snap.data().salespersonId !== salespersonId) {
+    throw new AuthError(403, "沒有權限存取這位客戶");
+  }
+  return snap.data();
+}
+
+function consentForClient(id, data) {
+  const toIso = (t) => (t && typeof t.toDate === "function" ? t.toDate().toISOString() : t || null);
+  return {
+    id,
+    customerId: data.customerId,
+    salespersonId: data.salespersonId || null,
+    method: data.method || null,
+    status: data.status === "revoked" ? "revoked" : "active",
+    createdAt: toIso(data.createdAt),
+    revokedAt: toIso(data.revokedAt),
+  };
+}
+
+function sendAuthError(res, error) {
+  if (error instanceof AuthError) {
+    res.status(error.status).json({ error: error.message, code: error.status === 403 ? "FORBIDDEN" : "NOT_FOUND" });
+    return true;
+  }
+  return false;
+}
+
+// 新增同意紀錄：body { customerId, method, consentId? }
+// consentId 可以由前端自己產生（跟 saveCustomer 一樣），畫面就不用等後端回傳 id；同一個 id 重送不會重複新增
+exports.saveConsent = functions.runWith({ timeoutSeconds: 60 }).https.onRequest(async (req, res) => {
+  setCORS(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (!(await authorize(req, res))) return;
+
+  try {
+    const { customerId, salespersonId, method, consentId } = req.body || {};
+    if (!customerId) return res.status(400).json({ error: "customerId 是必填欄位" });
+    if (typeof method !== "string" || method.trim() === "") {
+      return res.status(400).json({ error: "method（同意方式）是必填欄位" });
+    }
+    if (consentId !== undefined && (typeof consentId !== "string" || !/^[\w-]{1,100}$/.test(consentId))) {
+      return res.status(400).json({ error: "consentId 格式不正確" });
+    }
+
+    await checkCustomerOwned(customerId, salespersonId);
+
+    const ref = consentId ? db.collection("consents").doc(consentId) : db.collection("consents").doc();
+    const existing = await ref.get();
+    if (existing.exists) {
+      // 同一個 id 重送（例如網路重試）：是自己的就直接回傳原本那筆，不是自己的就拒絕
+      if (existing.data().salespersonId !== salespersonId && !SKIP_AUTH) {
+        return res.status(403).json({ error: "沒有權限存取這筆同意紀錄", code: "FORBIDDEN" });
+      }
+      return res.status(200).json({ success: true, data: consentForClient(ref.id, existing.data()) });
+    }
+
+    const record = {
+      customerId,
+      salespersonId: salespersonId || null,
+      method: method.trim().slice(0, CONSENT_METHOD_MAX),
+      status: "active",
+      createdAt: FieldValue.serverTimestamp(),
+      revokedAt: null,
+    };
+    await ref.set(record);
+    const saved = await ref.get();
+    return res.status(200).json({ success: true, data: consentForClient(ref.id, saved.data()) });
+  } catch (error) {
+    if (sendAuthError(res, error)) return;
+    console.error("saveConsent error:", error);
+    return res.status(500).json({ error: "錄音同意紀錄儲存失敗" });
+  }
+});
+
+// 撤回同意：body { consentId }；已經撤回的再撤一次不會改掉原本的 revokedAt
+exports.revokeConsent = functions.runWith({ timeoutSeconds: 60 }).https.onRequest(async (req, res) => {
+  setCORS(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (!(await authorize(req, res))) return;
+
+  try {
+    const { consentId, salespersonId } = req.body || {};
+    if (!consentId || typeof consentId !== "string") {
+      return res.status(400).json({ error: "consentId 是必填欄位" });
+    }
+
+    const ref = db.collection("consents").doc(consentId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "找不到這筆同意紀錄" });
+    const data = snap.data();
+    if (!SKIP_AUTH && data.salespersonId !== salespersonId) {
+      return res.status(403).json({ error: "沒有權限存取這筆同意紀錄", code: "FORBIDDEN" });
+    }
+    // 客戶也要是自己的（避免客戶被轉給別的業務員後，原業務員還能動）
+    await checkCustomerOwned(data.customerId, salespersonId);
+
+    if (data.status !== "revoked") {
+      await ref.update({ status: "revoked", revokedAt: FieldValue.serverTimestamp() });
+    }
+    const saved = await ref.get();
+    return res.status(200).json({ success: true, data: consentForClient(ref.id, saved.data()) });
+  } catch (error) {
+    if (sendAuthError(res, error)) return;
+    console.error("revokeConsent error:", error);
+    return res.status(500).json({ error: "撤回同意失敗" });
   }
 });
 

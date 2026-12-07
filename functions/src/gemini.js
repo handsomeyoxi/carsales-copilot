@@ -157,7 +157,8 @@ function normalizeComparison(raw) {
   };
 }
 
-function normalizeRecommendations(r, cars = []) {
+// interestedCars：對話摘要裡客戶有興趣的車款，AI 沒推薦車時用來挑保底的那台
+function normalizeRecommendations(r, cars = [], interestedCars = []) {
   const carById = new Map(cars.map((c) => [c.car_id || c.id, c]));
   const nameKey = (name) => String(name).replace(/\s+/g, "").toLowerCase();
 
@@ -175,10 +176,37 @@ function normalizeRecommendations(r, cars = []) {
   );
   const rivalKeys = new Set(rivals.map((x) => nameKey(x.name)));
 
-  const recommended = uniqueBy(
-    (Array.isArray(r.recommended_cars) ? r.recommended_cars : []).filter((c) => c && carById.has(c.car_id)),
-    (c) => c.car_id
-  )
+  // AI 偶爾會把 car_id 寫成車名（例如 "BMW X5"），用車名再對一次，對得上就換回正確的 car_id
+  const carByName = new Map(cars.filter((c) => c.name).map((c) => [nameKey(c.name), c.car_id || c.id]));
+  const resolveId = (c) => {
+    if (!c) return null;
+    if (carById.has(c.car_id)) return c.car_id;
+    for (const v of [c.car_id, c.car_name]) {
+      if (typeof v === "string" && carByName.has(nameKey(v))) return carByName.get(nameKey(v));
+    }
+    return null;
+  };
+  let picked = (Array.isArray(r.recommended_cars) ? r.recommended_cars : [])
+    .map((c) => ({ ...c, car_id: resolveId(c) }))
+    .filter((c) => c.car_id);
+
+  // 保底：自家車款清單不是空的，至少推薦 1 台（規則 5）
+  // AI 還是沒推的話，用客戶有興趣的車款對自家清單；對不到就推清單第一台，reason 註明需求資訊較少
+  if (picked.length === 0 && cars.length > 0) {
+    const interested = asStringArray(interestedCars).map(nameKey);
+    const hit = cars.find((c) => c.name && interested.some((k) => k.includes(nameKey(c.name)) || nameKey(c.name).includes(k)));
+    const car = hit || cars[0];
+    picked = [
+      {
+        car_id: car.car_id || car.id,
+        car_name: car.name,
+        reason: hit ? "客戶有興趣的車款" : "需求資訊較少，先推薦熱門車款",
+        matched_needs: [],
+      },
+    ];
+  }
+
+  const recommended = uniqueBy(picked, (c) => c.car_id)
     .slice(0, MAX_CARS)
     .map((c) => {
       const car = carById.get(c.car_id);
@@ -216,9 +244,9 @@ function legacyCompetitor(recommended) {
 }
 
 function normalizeAfterAnalysis(raw, cars = []) {
-  const recs = normalizeRecommendations(raw && typeof raw === "object" ? raw : {}, cars);
   const r = raw && typeof raw === "object" ? raw : {};
   const summary = r.summary || {};
+  const recs = normalizeRecommendations(r, cars, summary.interested_cars);
   const followUp = r.follow_up || {};
   const stage = r.lifecycle_stage || {};
   const prob = r.close_probability || {};
@@ -285,16 +313,24 @@ ${customerHistory ? JSON.stringify(customerHistory, null, 2) : "無歷史紀錄�
 
 【規則】
 1. 只能根據對話與歷史紀錄判斷，不可以捏造客戶沒說過的事；資料不足的欄位填 null（陣列填 []）。
+   例外：recommended_cars 和 rival_cars 是給業務員的建議，不是客戶說過的話，依規則 5、6 一定要給。
 2. todos 的 due_in_days 是「從今天算起幾天內要完成」的整數（今天要做填 0）。
 3. lifecycle_stage.stage 只能是：${STAGES.join(" / ")}。
 4. close_probability.why 用一句話說明為什麼是這個機率，要同時講加分和扣分的原因。
-5. recommended_cars：依客戶需求，從【自家品牌車款】挑 1～3 台最適合的車，最適合的放第一台。
-   car_id 必須是清單裡的 car_id，不可以推薦清單以外的車或其他品牌；清單是空的就回傳 []。
-   客戶指定了別家某一款車時，要推薦自家同級的車；reason 說明為什麼適合這位客戶（30字內），
-   matched_needs 列出對應到客戶的哪些需求（例如：大台一點、預算 400 萬、同級 GLE）。
-6. rival_cars：客戶可能會考慮的其他品牌車款，最多 3 台。客戶在對話中提到的放前面，source 填 "mentioned"；
-   其餘依客戶的需求（車型、預算、用途）挑同級的其他品牌車，source 填 "similar"。
-   不可以是業務員自家品牌的車。客戶需求太少、判斷不出同級車時可以少於 3 台或回傳 []。
+5. recommended_cars：從【自家品牌車款】挑 1～3 台最適合的車，最適合的放第一台。
+   只要【自家品牌車款】不是空的，就「至少推薦 1 台」，不可以回傳 []；清單是空的才回傳 []。
+   car_id 必須照抄清單裡的 car_id，不可以推薦清單以外的車或其他品牌。
+   - 客戶指定了自家的某一款車：那台放第一台，其他台依需求補充。
+   - 客戶指定了別家某一款車：推薦自家同級的車。
+   - 客戶沒指定車款：依對話中的需求（人數、乘坐舒適、預算、用途等）挑。
+   - 需求很少、判斷不出來：推薦清單裡最熱門、最多人買的那台，reason 開頭註明「需求資訊較少」。
+   reason 說明為什麼適合這位客戶（30字內），
+   matched_needs 列出對應到客戶的哪些需求（例如：大台一點、預算 400 萬、同級 GLE、後座舒適）；沒有就填 []。
+6. rival_cars：客戶可能會考慮的其他品牌車款，1～3 台，不可以回傳 []，不可以是業務員自家品牌的車。
+   - 客戶在對話中提到的別家車放前面，source 填 "mentioned"。
+   - 客戶沒提到別家車（或提到的不滿 1 台）：依 recommended_cars 第一台的級距（車型、價位、用途），
+     挑 1～2 台同級的其他品牌熱門車款，source 填 "similar"。例如 BMW X5 的同級車是 Mercedes-Benz GLE、Audi Q7、Volvo XC90。
+   - name 要寫「品牌＋車款」，例如 Mercedes-Benz GLE。
 7. 每一台 recommended_cars 都要有 comparisons，跟 rival_cars 裡的每一台各比一次（rival_car 要跟 rival_cars 的 name 一樣）：
    - our_pros／our_cons／rival_pros／rival_cons：各 1～3 點，每點 20 字內，要具體（配備、空間、價格、油耗、保養等），
      缺點也要老實寫，業務才知道要怎麼應對；不確定的價格或規格不要寫出確切數字。

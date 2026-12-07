@@ -45,7 +45,7 @@ test("normalizeRecommendations：只留自家車、客戶提到的對手排前�
 });
 
 test("normalizeAfterAnalysis：沒有推薦資料也不會壞，舊的 competitor_comparison 由第一組比較產生", () => {
-  const empty = normalizeAfterAnalysis({}, cars);
+  const empty = normalizeAfterAnalysis({}, []);
   assert.deepEqual(empty.recommended_cars, []);
   assert.deepEqual(empty.rival_cars, []);
   assert.equal(empty.competitor_comparison, null);
@@ -58,4 +58,19 @@ test("normalizeAfterAnalysis：沒有推薦資料也不會壞，舊的 competito
     cars
   );
   assert.deepEqual(full.competitor_comparison, { our_car: "BMW X5", rival_car: "Benz GLE", our_strengths: ["a"], rival_strengths: ["b"], pitch: "p" });
+});
+
+test("normalizeRecommendations：car_id 寫成車名也認得", () => {
+  const r = normalizeRecommendations({ recommended_cars: [{ car_id: "BMW X7", reason: "空間大" }] }, cars);
+  assert.deepEqual(r.recommended_cars.map((c) => `${c.car_id}:${c.reason}`), ["bmw-x7:空間大"]);
+});
+
+test("normalizeAfterAnalysis：AI 沒推薦車時保底推 1 台（先找客戶有興趣的車）", () => {
+  const byInterest = normalizeAfterAnalysis({ summary: { interested_cars: ["BMW X7"] } }, cars);
+  assert.deepEqual(byInterest.recommended_cars.map((c) => `${c.car_id}:${c.reason}`), ["bmw-x7:客戶有興趣的車款"]);
+
+  const noInfo = normalizeAfterAnalysis({}, cars);
+  assert.equal(noInfo.recommended_cars.length, 1);
+  assert.equal(noInfo.recommended_cars[0].car_id, "bmw-x5");
+  assert.match(noInfo.recommended_cars[0].reason, /需求資訊較少/);
 });
