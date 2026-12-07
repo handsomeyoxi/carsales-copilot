@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as api from '../src/api';
 import BackHeader from '../src/components/BackHeader';
 import SectionTitle from '../src/components/SectionTitle';
@@ -168,6 +168,11 @@ export default function RevisitScreen() {
             )}
           </>
         )}
+
+        {/* 芷璇加：整個流程走完，回首頁 */}
+        <Pressable style={styles.homeBtn} onPress={() => router.replace('/home')}>
+          <Text style={styles.homeText}>🏠 完成，回首頁</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -175,6 +180,8 @@ export default function RevisitScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  homeBtn: { backgroundColor: colors.primary, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center', marginTop: 24, marginBottom: 12 },
+  homeText: { color: '#fff', fontSize: 15, fontWeight: '600' },
   container: { padding: 20 },
   arrived: { color: colors.primary, fontSize: 14 },
   empty: { color: colors.subText, fontSize: 14, marginTop: 12, lineHeight: 21 },
