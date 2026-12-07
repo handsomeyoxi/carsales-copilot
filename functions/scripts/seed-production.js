@@ -58,14 +58,14 @@ const customers = [
   },
   {
     id: "c2", name: "林雅婷", phone: "0900-000-002", source: "電話詢問", temperature: "warm",
-    status: "following", lifecycleStage: "需求確認", closeProbability: 52, lastContactDays: 5,
+    status: "following", lifecycleStage: "決策中", closeProbability: 52, lastContactDays: 5,
     interestedCar: "BMW X3", note: "喜歡喝紅酒，假日常載父母出門",
     hardNeeds: tags([["車款", "BMW X3", 90], ["車款", "Mercedes-Benz GLC", 80], ["預算", "約 270 萬", 85], ["車型", "SUV", 90], ["配備", "後座舒適", 82]]),
     emotionalValues: feelings([["家庭", "假日常載父母出門", 92], ["嗜好", "喜歡喝紅酒", 80]]),
   },
   {
     id: "c3", name: "王建國", phone: "0900-000-003", source: "展間來訪", temperature: "cold",
-    status: "following", lifecycleStage: "需求確認", closeProbability: 25, lastContactDays: 14,
+    status: "following", lifecycleStage: "報價中", closeProbability: 25, lastContactDays: 14,
     interestedCar: "BMW X3", note: "家裡養兩隻貓，週末會帶貓去露營",
     hardNeeds: tags([["車款", "BMW X3", 80], ["車款", "Volvo XC60", 80], ["預算", "250 萬內", 85], ["車型", "SUV", 88], ["用途", "週末帶貓露營", 85]]),
     emotionalValues: feelings([["家庭", "養兩隻貓", 90], ["嗜好", "週末露營", 85]]),
@@ -154,7 +154,7 @@ const conversations = [
         interested_cars: ["BMW X3", "Mercedes-Benz GLC"],
         concerns: ["仍在比較 GLC"],
       },
-      lifecycle_stage: { stage: "需求確認", stage_reason: "試乘完成，仍在比較品牌", next_action: "邀請父母一起試乘" },
+      lifecycle_stage: { stage: "決策中", stage_reason: "試乘完成，仍在比較品牌", next_action: "邀請父母一起試乘" },
       close_probability: {
         percentage: 52, level: "中",
         positive_signals: ["試乘反應佳", "預算明確"],
