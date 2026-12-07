@@ -9,7 +9,7 @@ import { privacyPolicy } from '../src/data/mockData';
 import { colors, radius } from '../src/theme';
 
 export default function PrivacyScreen() {
-  const { consents, revokeConsent } = useCustomers();
+  const { consents, revokeConsent, getCustomer } = useCustomers();
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -32,10 +32,14 @@ export default function PrivacyScreen() {
         {consents.map((c) => (
           <View key={c.id} style={styles.record}>
             <View style={styles.recordTop}>
-              <Text style={styles.recordName}>{c.customerName}</Text>
+              {/* 芷璇改：客戶名字用最新的（新客戶被 AI 補上姓名後會跟著變） */}
+              <Text style={styles.recordName}>{(getCustomer(c.customerId) || {}).name || c.customerName || '客戶'}</Text>
               <Tag label={c.status === 'active' ? '有效' : '已撤回'} tone={c.status === 'active' ? 'green' : 'hot'} />
             </View>
-            <Text style={styles.recordMeta}>{c.time}</Text>
+            <Text style={styles.recordMeta}>
+              {c.time}
+              {c.unsynced ? '　⚠️ 尚未存到雲端' : ''}
+            </Text>
             <Text style={styles.recordMeta}>方式：{c.method}</Text>
             {c.status === 'active' && (
               <Pressable style={styles.revokeBtn} onPress={() => revokeConsent(c.id)}>

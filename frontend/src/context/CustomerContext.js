@@ -1,6 +1,6 @@
 // 全 App 共用的狀態：客戶、待辦、錄音同意、標籤驗證、詞庫、CRM、新手引導、AI 助理對話
 // 任何頁面都用 useCustomers() 拿資料和操作函式
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import * as api from '../api';
 // 芷璇加：Firebase 登入
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
@@ -49,6 +49,7 @@ export function CustomerProvider({ children }) {
       setTodos(data.todos);
       setFollowUps(data.followUps);
       setBrandCars(data.cars || []); // 芷璇加
+      setConsents(data.consents || []); // 芷璇加：錄音同意紀錄存在後端，重新整理也還在
       // 芷璇加：後端有業務員資料就換上去（登入後才會是自己的資料）
       if (data.salesperson) setProfile((prev) => ({ ...prev, ...data.salesperson }));
       setDataSource('api');
@@ -139,6 +140,7 @@ export function CustomerProvider({ children }) {
     setCustomers([]);
     setTodos([]);
     setFollowUps([]);
+    setConsents([]);
     return user;
   }
 
@@ -170,6 +172,8 @@ export function CustomerProvider({ children }) {
 
   // ---- 客戶 ----
     // 新增客戶：id 由前端產生並一起送給後端，所以畫面可以馬上跳到客戶頁，不用等後端回傳 id
+  // 芷璇加：新客戶還在存到後端時，同意紀錄要等客戶存好才能送（後端會檢查客戶存不存在）
+  const pendingCustomerSaves = useRef({});
   function addCustomer(customer) {
     const newCustomer = {
       id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6),
@@ -182,7 +186,7 @@ export function CustomerProvider({ children }) {
     };
     setCustomers((prev) => [newCustomer, ...prev]);
     if (dataSource === 'api') {
-      api
+      pendingCustomerSaves.current[newCustomer.id] = api
         .saveCustomer(newCustomer)
         .then((saved) => setCustomers((prev) => prev.map((c) => (c.id === saved.id ? { ...c, ...saved } : c))))
         .catch((error) => {
@@ -284,7 +288,7 @@ export function CustomerProvider({ children }) {
     // 剛建檔的客戶還沒進到 customers 狀態裡，直接用 created
     const customer = created || getCustomer(customerId);
     const record = {
-      id: 'cs' + Date.now(),
+      id: 'cs' + Date.now() + Math.random().toString(36).slice(2, 6),
       customerId,
       customerName: customer ? customer.name : '新客戶',
       time: nowText(),
@@ -292,6 +296,15 @@ export function CustomerProvider({ children }) {
       status: 'active',
     };
     setConsents((prev) => [record, ...prev]);
+    // 芷璇加：存到後端（新客戶要等客戶建檔完成）；失敗不擋錄音，只在畫面標示沒存到
+    if (dataSource === 'api') {
+      Promise.resolve(pendingCustomerSaves.current[customerId])
+        .then(() => api.saveConsent(record))
+        .catch((error) => {
+          console.warn('錄音同意紀錄儲存失敗：', error.message);
+          setConsents((prev) => prev.map((c) => (c.id === record.id ? { ...c, unsynced: true } : c)));
+        });
+    }
     setActiveSession({
       customerId,
       consentTime: record.time,
@@ -317,8 +330,14 @@ export function CustomerProvider({ children }) {
   function endSession() {
     setActiveSession(null);
   }
+  // 芷璇改：撤回也存到後端；失敗就改回有效，避免畫面跟資料庫不一致
   function revokeConsent(id) {
     setConsents((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'revoked' } : c)));
+    if (dataSource !== 'api') return;
+    api.revokeConsent(id).catch((error) => {
+      console.warn('撤回同意失敗：', error.message);
+      setConsents((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'active' } : c)));
+    });
   }
 
   // ---- AI 標籤驗證 ----
