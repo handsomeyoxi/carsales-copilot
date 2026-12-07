@@ -226,6 +226,8 @@ async function main() {
     todos: new Set(todos.map((t) => t.id)),
     followUps: new Set(followUps.map((f) => f.id)),
     conversations: new Set(conversations.map((c) => c.id)),
+    // 錄音同意紀錄不放示範資料：彩排時留下的全部清掉，不然隱私頁會出現已刪除客戶的紀錄
+    consents: new Set(),
   };
   let removed = 0;
   for (const [col, ids] of Object.entries(keep)) {
