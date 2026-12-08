@@ -50,8 +50,8 @@ export default function AddCustomerScreen() {
   const { addCustomer } = useCustomers();
   const [step, setStep] = useState(1);
 
-  // Step 1：基本資料（姓名先放 AI 預填的值）
-  const [name, setName] = useState('陳志豪');
+  // Step 1：基本資料（手動新增 → 全部空白，業務員自己填）
+  const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [source, setSource] = useState('展間來訪');
   const [temperature, setTemperature] = useState('hot');
@@ -93,10 +93,6 @@ export default function AddCustomerScreen() {
 
         {step === 1 ? (
           <>
-            <View style={styles.aiBanner}>
-              <Text style={styles.aiBannerText}>✦ 語音自動預填完成，請確認</Text>
-            </View>
-
             <Field label="姓名 *" value={name} onChangeText={setName} placeholder="輸入客戶姓名" />
             <Field label="電話" value={phone} onChangeText={setPhone} placeholder="輸入手機號碼" keyboardType="phone-pad" />
 
@@ -122,8 +118,8 @@ export default function AddCustomerScreen() {
             </View>
 
             <Pressable
-              style={[styles.primaryBtn, !name && { opacity: 0.4 }]}
-              disabled={!name} // 姓名必填
+              style={[styles.primaryBtn, !name.trim() && { opacity: 0.4 }]}
+              disabled={!name.trim()} // 姓名必填（只打空白也不算）
               onPress={() => setStep(2)}
             >
               <Text style={styles.primaryText}>下一步：喜好輪廓 →</Text>
@@ -172,8 +168,6 @@ const styles = StyleSheet.create({
   stepLine: { flex: 1, height: 2, backgroundColor: colors.border, marginHorizontal: 4 },
   stepLabelRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
   stepLabel: { fontSize: 12, color: colors.subText },
-  aiBanner: { backgroundColor: colors.primaryLight, borderRadius: radius.sm, padding: 10, marginBottom: 16 },
-  aiBannerText: { color: colors.primary, fontSize: 13 },
   label: { fontSize: 13, color: colors.subText, marginBottom: 6 },
   input: {
     backgroundColor: colors.card,

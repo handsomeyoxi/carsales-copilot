@@ -174,7 +174,7 @@ export const followUps = [
 // 互動紀錄（客戶詳情頁的時間軸）
 export const interactions = {
   c1: [
-    { id: 'i1', date: '10/05', type: '展間接待', text: 'VoiceRec 錄音 12 分鐘，確認白色 X5 與 ADAS 需求' },
+    { id: 'i1', date: '10/05', type: '展間接待', text: '錄音 12 分鐘，確認白色 X5 與 ADAS 需求' },
     { id: 'i2', date: '09/28', type: '展間接待', text: '初次看車，比較 X5 與 Benz GLE' },
   ],
   c4: [{ id: 'i3', date: '10/03', type: 'LINE', text: '詢問 RAV4 油電版價格與保固' }],
@@ -201,7 +201,7 @@ export const privacyPolicy = [
   { icon: '🙋', title: '您的權利', text: '可隨時要求查閱、更正或刪除您的資料，也可以拒絕錄音' },
 ];
 
-// VoiceRec 即時逐字稿（confidence = 語音辨識信心值，低於 0.8 會提醒業務員確認）
+// 即時逐字稿（confidence = 語音辨識信心值，低於 0.8 會提醒業務員確認）
 export const transcript = [
   { id: 't1', speaker: 'sales', confidence: 0.96, text: '上次您說對 BMW X5 比較有興趣，今天想看看實車嗎？' },
   {
