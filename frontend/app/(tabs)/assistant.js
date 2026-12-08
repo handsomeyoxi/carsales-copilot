@@ -7,7 +7,7 @@ import { router } from 'expo-router';
 import ScreenHeader from '../../src/components/ScreenHeader';
 import { useCustomers } from '../../src/context/CustomerContext';
 import { colors, radius } from '../../src/theme';
-import { askAssistant, SUGGESTIONS } from '../../src/utils/assistant';
+import { askAssistant, suggestionsFor } from '../../src/utils/assistant';
 
 export default function AssistantScreen() {
   const ctx = useCustomers();
@@ -58,7 +58,7 @@ export default function AssistantScreen() {
                   <Pressable
                     key={a.label}
                     style={styles.action}
-                    onPress={() => router.push(a.params ? { pathname: a.path, params: a.params } : a.path)}
+                    onPress={() => (a.ask ? send(a.ask) : router.push(a.params ? { pathname: a.path, params: a.params } : a.path))}
                   >
                     <Text style={styles.actionText}>{a.label} ›</Text>
                   </Pressable>
@@ -76,7 +76,7 @@ export default function AssistantScreen() {
 
         {/* 建議問題 */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.suggestBar} contentContainerStyle={{ paddingHorizontal: 16 }}>
-          {SUGGESTIONS.map((s) => (
+          {suggestionsFor(ctx.customers).map((s) => (
             <Pressable key={s} style={styles.suggest} onPress={() => send(s)}>
               <Text style={styles.suggestText}>{s}</Text>
             </Pressable>
