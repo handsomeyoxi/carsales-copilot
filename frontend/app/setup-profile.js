@@ -33,7 +33,7 @@ export default function SetupProfileScreen() {
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <Text style={styles.step}>步驟 2 / 2</Text>
         <Text style={styles.title}>填寫業務員資料</Text>
-        <Text style={styles.sub}>讓 VoiceRec 知道你賣哪個品牌，才能推薦你家的車款給客戶</Text>
+        <Text style={styles.sub}>讓 Car Hold Man 知道你賣哪個品牌，才能推薦你家的車款給客戶</Text>
         <View style={{ height: 16 }} />
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <SalespersonForm initial={profile} submitText={busy ? '儲存中…' : '完成，開始使用'} onSubmit={save} />

@@ -36,7 +36,7 @@ export default function CrmScreen() {
 
         <View style={styles.infoBox}>
           <Text style={styles.infoText}>
-            把 VoiceRec 整理好的客戶資料同步到公司現有的 CRM，業務員不用重複建檔，主管也能在原系統看到進度。
+            把 Car Hold Man 整理好的客戶資料同步到公司現有的 CRM，業務員不用重複建檔，主管也能在原系統看到進度。
           </Text>
         </View>
 

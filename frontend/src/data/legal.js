@@ -8,7 +8,7 @@ export const legalDocs = {
   terms: {
     title: '服務條款',
     intro:
-      '歡迎使用 VoiceRec（Car Hold Man 汽車銷售輔助系統，以下稱「本服務」）。註冊或使用本服務，即表示您已閱讀、了解並同意以下條款。',
+      '歡迎使用 Car Hold Man 汽車銷售 AI 輔助系統（以下稱「本服務」）。註冊或使用本服務，即表示您已閱讀、了解並同意以下條款。',
     sections: [
       {
         heading: '一、服務內容',

@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useCustomers } from '../src/context/CustomerContext';
-import { authErrorMessage } from '../src/firebase';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth, authErrorMessage } from '../src/firebase';
 import { colors, radius } from '../src/theme';
 
 export default function LoginScreen() {
@@ -13,7 +14,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false); // 登入中，按鈕先鎖住
-  const [notice, setNotice] = useState(''); // 還沒做的功能（忘記密碼、Google 登入）的提示
+  const [notice, setNotice] = useState(''); // 忘記密碼寄信成功的提示
 
   // 上次登入過、還沒登出 → 打開 App 直接進首頁
   // 只在「剛打開 App、檢查完登入狀態」那一次判斷；之後的登入由 handleLogin、註冊頁自己決定要去哪
@@ -29,6 +30,7 @@ export default function LoginScreen() {
     }
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const { needsProfile } = await login(email, password);
       if (needsProfile) router.replace('/setup-profile');
@@ -40,6 +42,25 @@ export default function LoginScreen() {
     }
   }
 
+  // 忘記密碼：Firebase 寄一封「重設密碼」的信到這個 Email，點信裡的連結就能設新密碼
+  async function handleForgot() {
+    setError('');
+    setNotice('');
+    if (!email.trim()) {
+      setError('請先在上方輸入註冊時用的 Email，再按「忘記密碼」');
+      return;
+    }
+    try {
+      auth.languageCode = 'zh-TW'; // 重設密碼信用中文寄
+      await sendPasswordResetEmail(auth, email.trim());
+      setNotice('已寄出重設密碼信到 ' + email.trim() + '，請到信箱點連結設定新密碼（找不到請看垃圾郵件）');
+    } catch (e) {
+      const code = (e && e.code) || '';
+      if (code === 'auth/user-not-found') setError('找不到這個帳號，請確認 Email 或先註冊');
+      else setError(authErrorMessage(e).replace('登入發生錯誤', '寄信失敗'));
+    }
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.container}>
@@ -47,11 +68,11 @@ export default function LoginScreen() {
         <View style={styles.logoBox}>
           <Text style={{ fontSize: 34 }}>🎙️</Text>
         </View>
-        <Text style={styles.appName}>VoiceRec</Text>
-        <Text style={styles.slogan}>汽車業務神器 · 請登入您的帳號</Text>
+        <Text style={styles.appName}>Car Hold Man</Text>
+        <Text style={styles.slogan}>汽車銷售 AI 助理 · 請登入您的帳號</Text>
 
         {/* 帳號 */}
-        <Text style={styles.label}>帳號（員工編號或 Email）</Text>
+        <Text style={styles.label}>帳號（Email）</Text>
         <TextInput
           style={styles.input}
           placeholder="user@carbrand.com"
@@ -73,29 +94,20 @@ export default function LoginScreen() {
           secureTextEntry // 輸入時顯示成圓點
         />
 
-        <Pressable style={styles.forgot} onPress={() => setNotice('忘記密碼功能還在製作中，請聯絡管理員重設密碼')}>
+        {/* 忘記密碼 */}
+        <Pressable style={styles.forgot} onPress={handleForgot} hitSlop={8}>
           <Text style={styles.forgotText}>忘記密碼？</Text>
         </Pressable>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        {notice ? <Text style={styles.success}>{notice}</Text> : null}
 
         {/* 登入按鈕 */}
         <Pressable style={[styles.loginBtn, busy && { opacity: 0.6 }]} onPress={handleLogin} disabled={busy}>
           <Text style={styles.loginText}>{busy ? '登入中…' : '登入'}</Text>
         </Pressable>
 
-        {/* 分隔線「或」 */}
-        <View style={styles.dividerRow}>
-          <View style={styles.line} />
-          <Text style={styles.or}>或</Text>
-          <View style={styles.line} />
-        </View>
-
-        {/* Google 登入 */}
-        <Pressable style={styles.googleBtn} onPress={() => setNotice('Google 登入還在製作中，請先用 Email 登入')}>
-          <Text style={styles.googleText}>🔵 使用 Google 帳號登入</Text>
-        </Pressable>
-        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+        {/* 芷璇改：拿掉還沒做的「Google 登入」，避免 Demo 時按下去只跳出製作中 */}
 
         {/* 註冊入口 */}
         <View style={styles.registerRow}>
@@ -148,7 +160,7 @@ const styles = StyleSheet.create({
   forgot: { alignSelf: 'flex-end', marginTop: -6, marginBottom: 16 },
   forgotText: { color: colors.primary, fontSize: 14 },
   error: { color: colors.red, fontSize: 13, marginBottom: 10 },
-  notice: { color: colors.subText, fontSize: 12, textAlign: 'center', marginTop: 8 },
+  success: { color: colors.green || colors.primary, fontSize: 13, marginBottom: 10, lineHeight: 19 },
   loginBtn: {
     backgroundColor: colors.primary,
     borderRadius: radius.md,
@@ -156,17 +168,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   loginText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 18 },
-  line: { flex: 1, height: 1, backgroundColor: colors.border },
-  or: { marginHorizontal: 12, color: colors.subText },
-  googleBtn: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  googleText: { fontSize: 15, color: colors.text },
   registerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 18 },
   registerHint: { fontSize: 14, color: colors.subText },
   registerLink: { fontSize: 14, color: colors.primary, fontWeight: '600', marginLeft: 4 },

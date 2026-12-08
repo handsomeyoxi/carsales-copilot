@@ -11,7 +11,7 @@ import { goBack } from '../src/utils/navigation';
 const slides = [
   {
     emoji: '👋',
-    title: '歡迎使用 VoiceRec',
+    title: '歡迎使用 Car Hold Man',
     text: '把以前記在筆記本、LINE、腦袋裡的客戶資訊，集中在一個地方。不用打字，系統幫你記。',
     tip: '只要會用 LINE，就會用這個 App',
   },
